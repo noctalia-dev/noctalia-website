@@ -22,6 +22,7 @@
 		tags?: string[];
 		source: string;
 		repo: string;
+		addedAt?: number | null;
 		updatedAt?: number | null;
 	}
 
@@ -31,14 +32,15 @@
 	let searchQuery = $state('');
 	let selectedTags = $state<string[]>([]);
 	let selectedCompositors = $state<string[]>([]);
-	let sortOption = $state<'name' | 'updated' | 'recommendations' | 'trending'>('name');
+	let sortOption = $state<'name' | 'added' | 'updated' | 'recommendations' | 'trending'>('name');
 	const COMPOSITORS = ['niri', 'hyprland', 'umbriel', 'mangowc', 'sway', 'labwc', 'scroll'];
 
 	function sortPlugins(items: Plugin[]): Plugin[] {
 		return items.sort((a, b) => {
-			if (sortOption === 'updated') {
-				const byUpdated = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-				if (byUpdated !== 0) return byUpdated;
+			if (sortOption === 'added' || sortOption === 'updated') {
+				const field = sortOption === 'added' ? 'addedAt' : 'updatedAt';
+				const byDate = (b[field] ?? 0) - (a[field] ?? 0);
+				if (byDate !== 0) return byDate;
 			}
 			if (sortOption === 'recommendations' || sortOption === 'trending') {
 				const field = sortOption === 'recommendations' ? 'recommendations' : 'trendingScore';
@@ -243,6 +245,7 @@
 						<span>Sort by</span>
 						<select bind:value={sortOption}>
 							<option value="name">Name</option>
+							<option value="added">Recently added</option>
 							<option value="updated">Recently updated</option>
 							{#if $pluginMetrics !== null}
 								<option value="recommendations">Most upvoted</option>

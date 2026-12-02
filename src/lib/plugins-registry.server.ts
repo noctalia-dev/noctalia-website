@@ -44,6 +44,7 @@ async function enrich(row: any, source: (typeof PLUGIN_SOURCES)[number]): Promis
 		author: typeof row.author === 'string' ? row.author : '',
 		description: '',
 		apiVersion: typeof row.plugin_api === 'number' ? row.plugin_api : null,
+		addedAt: typeof row.added_at === 'number' ? row.added_at : null,
 		updatedAt: typeof row.updated_at === 'number' ? row.updated_at : null,
 		/** Older revisions, newest first; the tip version is not in this list. */
 		releases: normalizeReleases(row.release),
