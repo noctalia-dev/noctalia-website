@@ -450,12 +450,12 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.6rem;
-		min-width: 9rem;
-		min-height: 2.8rem;
-		padding: 0.55rem 0.85rem;
+		min-width: 11rem;
+		min-height: 3.4rem;
+		padding: 0.7rem 1.1rem;
 		border: 1px solid transparent;
 		border-radius: calc(var(--radius-md) - 2px);
-		font-size: 0.8rem;
+		font-size: 0.95rem;
 		font-weight: 650;
 		color: var(--color-fg-dim);
 		cursor: pointer;
@@ -466,10 +466,10 @@
 	}
 
 	.project-tab small {
-		padding: 0.1rem 0.4rem;
+		padding: 0.15rem 0.5rem;
 		border-radius: 999px;
 		background: color-mix(in srgb, var(--color-border) 45%, transparent);
-		font-size: 0.62rem;
+		font-size: 0.7rem;
 		font-weight: 600;
 	}
 
