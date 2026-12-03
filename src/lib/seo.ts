@@ -29,10 +29,10 @@ export function seoBlogPost(post: { slug: string; title: string; description: st
 	};
 }
 
-export function seoChangelogRelease(release: { tagName: string }): PageSeo {
+export function seoChangelogRelease(release: { tagName: string }, project = 'Noctalia'): PageSeo {
 	return {
-		title: `${release.tagName} release notes  -  ${SITE_NAME}`,
-		description: `What changed in Noctalia ${release.tagName}.`,
+		title: `${project === 'Noctalia' ? '' : `${project} `}${release.tagName} release notes  -  ${SITE_NAME}`,
+		description: `What changed in ${project} ${release.tagName}.`,
 		pathLabel: `Release ${release.tagName}`,
 		ogType: 'article',
 		ogImagePath: SEO_CHANGELOG_INDEX.ogImagePath

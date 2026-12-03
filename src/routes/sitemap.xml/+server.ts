@@ -33,10 +33,11 @@ function url(loc: string, opts: { lastmod?: string; changefreq: string; priority
 }
 
 export const GET: RequestHandler = async () => {
-	const [plugins, posts, releases] = await Promise.all([
+	const [plugins, posts, releases, lucioleReleases] = await Promise.all([
 		getRegistryPlugins(),
 		getAllBlogPosts(),
-		getChangelogReleases()
+		getChangelogReleases(),
+		getChangelogReleases('luciole')
 	]);
 
 	const entries = [
@@ -57,6 +58,13 @@ export const GET: RequestHandler = async () => {
 		),
 		...releases.map((release) =>
 			url(`${SITE_ORIGIN}/changelogs/${encodeURIComponent(release.tagName)}`, {
+				lastmod: release.publishedAt.slice(0, 10),
+				changefreq: 'yearly',
+				priority: '0.6'
+			})
+		),
+		...lucioleReleases.map((release) =>
+			url(`${SITE_ORIGIN}/changelogs/luciole/${encodeURIComponent(release.tagName)}`, {
 				lastmod: release.publishedAt.slice(0, 10),
 				changefreq: 'yearly',
 				priority: '0.6'

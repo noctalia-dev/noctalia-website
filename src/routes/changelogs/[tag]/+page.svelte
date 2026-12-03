@@ -10,6 +10,7 @@
 			release: GithubRelease;
 			newerTag: string | null;
 			olderTag: string | null;
+			project: { name: string; base: string };
 		};
 	} = $props();
 
@@ -23,7 +24,7 @@
 	}
 
 	function releaseHref(tagName: string): string {
-		return `/changelogs/${encodeURIComponent(tagName)}`;
+		return `${data.project.base}/${encodeURIComponent(tagName)}`;
 	}
 </script>
 
@@ -39,7 +40,7 @@
 		<header class="release-hero">
 			<div class="release-hero__meta">
 				<span class="release-hero__signal" aria-hidden="true"></span>
-				<span>Noctalia</span>
+				<span>{data.project.name}</span>
 				<span aria-hidden="true">·</span>
 				<time datetime={data.release.publishedAt}>{formatDate(data.release.publishedAt)}</time>
 				{#if data.release.prerelease}<span class="release-status">Pre-release</span>{/if}

@@ -1,4 +1,6 @@
+import { error } from '@sveltejs/kit';
 import { githubFetch } from '#lib/github.server.js';
+import { seoChangelogRelease } from '#lib/seo.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -23,28 +25,30 @@ export interface GithubRelease {
  * instead of the source tree. The build/dev/prerender process always runs from the
  * project root, so process.cwd() reliably lands on the checked-in source file.
  */
-const CACHE_FILE = join(process.cwd(), 'src/lib/data/releases-cache.json');
+export type ReleaseRepo = 'noctalia' | 'luciole';
 
-const releasesCache = {
-	releases: null as GithubRelease[] | null,
-	timestamp: 0
+const CACHE_FILES: Record<ReleaseRepo, string> = {
+	noctalia: join(process.cwd(), 'src/lib/data/releases-cache.json'),
+	luciole: join(process.cwd(), 'src/lib/data/releases-luciole-cache.json')
 };
+
+const releasesCache: Partial<Record<ReleaseRepo, { releases: GithubRelease[]; timestamp: number }>> = {};
 
 const CACHE_TTL = 60 * 60 * 1000;
 
-function readDiskCache(): GithubRelease[] {
+function readDiskCache(repo: ReleaseRepo): GithubRelease[] {
 	try {
-		const parsed = JSON.parse(readFileSync(CACHE_FILE, 'utf-8'));
+		const parsed = JSON.parse(readFileSync(CACHE_FILES[repo], 'utf-8'));
 		return Array.isArray(parsed) ? parsed : [];
 	} catch {
 		return [];
 	}
 }
 
-function writeDiskCache(releases: GithubRelease[]): void {
+function writeDiskCache(repo: ReleaseRepo, releases: GithubRelease[]): void {
 	try {
-		mkdirSync(dirname(CACHE_FILE), { recursive: true });
-		writeFileSync(CACHE_FILE, JSON.stringify(releases, null, '\t') + '\n', 'utf-8');
+		mkdirSync(dirname(CACHE_FILES[repo]), { recursive: true });
+		writeFileSync(CACHE_FILES[repo], JSON.stringify(releases, null, '\t') + '\n', 'utf-8');
 	} catch (err) {
 		// Non-fatal: worst case the on-disk snapshot goes stale, it doesn't break the build.
 		console.error('Failed to persist releases cache to disk:', err);
@@ -62,7 +66,7 @@ function mapRelease(raw: any): GithubRelease {
 	};
 }
 
-async function fetchAllReleases(): Promise<GithubRelease[]> {
+async function fetchAllReleases(repo: ReleaseRepo): Promise<GithubRelease[]> {
 	const all: GithubRelease[] = [];
 	let ghPage = 1;
 	let hasMore = true;
@@ -70,7 +74,7 @@ async function fetchAllReleases(): Promise<GithubRelease[]> {
 
 	while (hasMore && ghPage <= maxPages) {
 		const response = await githubFetch(
-			`https://api.github.com/repos/noctalia-dev/noctalia/releases?per_page=100&page=${ghPage}`
+			`https://api.github.com/repos/noctalia-dev/${repo}/releases?per_page=100&page=${ghPage}`
 		);
 
 		if (!response.ok) {
@@ -107,31 +111,32 @@ async function fetchAllReleases(): Promise<GithubRelease[]> {
  *
  * Two cache layers: an in-memory TTL cache so one build doesn't hit the GitHub API more
  * than once an hour (the changelog page, the RSS feed, and the home page count all call
- * this during the same prerender crawl), and a disk-backed snapshot (see `CACHE_FILE`)
+ * this during the same prerender crawl), and a disk-backed snapshot (see `CACHE_FILES`)
  * that survives across builds. If the live fetch fails for any reason, fall back to the
  * most recent snapshot rather than returning an empty list.
  */
-export async function getAllReleases(): Promise<GithubRelease[]> {
+export async function getAllReleases(repo: ReleaseRepo = 'noctalia'): Promise<GithubRelease[]> {
 	const now = Date.now();
-	if (releasesCache.releases && now - releasesCache.timestamp < CACHE_TTL) {
-		return releasesCache.releases;
+	const cached = releasesCache[repo];
+	if (cached && now - cached.timestamp < CACHE_TTL) {
+		return cached.releases;
 	}
 	try {
-		const releases = await fetchAllReleases();
-		releasesCache.releases = releases;
-		releasesCache.timestamp = now;
-		writeDiskCache(releases);
+		const releases = await fetchAllReleases(repo);
+		releasesCache[repo] = { releases, timestamp: now };
+		writeDiskCache(repo, releases);
 		return releases;
 	} catch (err) {
-		console.error('Failed to fetch GitHub releases, falling back to cached data:', err);
-		const fallback = releasesCache.releases ?? readDiskCache();
-		releasesCache.releases = fallback;
-		releasesCache.timestamp = now; // avoid hammering a down API again within this build
+		console.error(`Failed to fetch ${repo} GitHub releases, falling back to cached data:`, err);
+		// Timestamp set to avoid hammering a down API again within this build.
+		const fallback = cached?.releases ?? readDiskCache(repo);
+		releasesCache[repo] = { releases: fallback, timestamp: now };
 		return fallback;
 	}
 }
 
-const MIN_MAJOR_VERSION = 5;
+/** Noctalia's pre-v5 releases belong to the old Quickshell shell, not this changelog. */
+const MIN_MAJOR_VERSION: Record<ReleaseRepo, number> = { noctalia: 5, luciole: 0 };
 
 function majorVersion(tagName: string): number | null {
 	const match = tagName.match(/^v?(\d+)\./);
@@ -141,7 +146,7 @@ function majorVersion(tagName: string): number | null {
 /** Release bodies usually open with a version heading; callers render the tag as their own heading. */
 function stripLeadingReleaseHeader(body: string): string {
 	return body
-		.replace(/^#{1,2}\s*(?:Release\s+)?(?:Noctalia\s+)?v?\d[^\n]*\r?\n?\s*/i, '')
+		.replace(/^#{1,2}\s*(?:Release\s+)?(?:(?:Noctalia|Luciole)\s+)?v?\d[^\n]*\r?\n?\s*/i, '')
 		.trim();
 }
 
@@ -159,12 +164,39 @@ function prepareRelease(release: GithubRelease): GithubRelease {
 	};
 }
 
-/** Releases for the public changelog: v5+ only, newest first, prerelease normalized, leading heading stripped. Shared by the changelog page and the RSS feed. */
-export async function getChangelogReleases(): Promise<GithubRelease[]> {
-	return (await getAllReleases())
-		.filter((release) => (majorVersion(release.tagName) ?? -1) >= MIN_MAJOR_VERSION)
+/** Releases for the public changelog: v5+ only for Noctalia, newest first, prerelease normalized, leading heading stripped. Shared by the changelog page and the RSS feed. */
+export async function getChangelogReleases(repo: ReleaseRepo = 'noctalia'): Promise<GithubRelease[]> {
+	return (await getAllReleases(repo))
+		.filter((release) => (majorVersion(release.tagName) ?? -1) >= MIN_MAJOR_VERSION[repo])
 		.map(prepareRelease)
 		.sort(
 			(a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
 		);
+}
+
+const PROJECTS: Record<ReleaseRepo, { name: string; base: string }> = {
+	noctalia: { name: 'Noctalia', base: '/changelogs' },
+	luciole: { name: 'Luciole', base: '/changelogs/luciole' }
+};
+
+/** Shared by the Noctalia and Luciole release routes. */
+export async function releaseEntries(repo: ReleaseRepo) {
+	const releases = await getChangelogReleases(repo);
+	return releases.map((release) => ({ tag: release.tagName }));
+}
+
+export async function loadRelease(repo: ReleaseRepo, tag: string) {
+	const releases = await getChangelogReleases(repo);
+	const index = releases.findIndex((item) => item.tagName === tag);
+	if (index === -1) throw error(404, 'Release not found');
+
+	const release = releases[index];
+	const project = PROJECTS[repo];
+	return {
+		release,
+		newerTag: releases[index - 1]?.tagName ?? null,
+		olderTag: releases[index + 1]?.tagName ?? null,
+		project,
+		seo: seoChangelogRelease(release, project.name)
+	};
 }

@@ -8,14 +8,16 @@
 	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 
-	type ProjectId = 'noctalia' | 'umbriel';
+	type ProjectId = 'noctalia' | 'luciole' | 'umbriel';
+	type ReleaseSummary = Pick<GithubRelease, 'tagName' | 'publishedAt' | 'prerelease'>;
+	const TAB_ORDER: ProjectId[] = ['noctalia', 'luciole', 'umbriel'];
 
-	let { data }: { data: { releases: Pick<GithubRelease, 'tagName' | 'publishedAt' | 'prerelease'>[] } } =
-		$props();
+	let { data }: { data: { releases: ReleaseSummary[]; lucioleReleases: ReleaseSummary[] } } = $props();
 	let activeProject = $state<ProjectId>('noctalia');
 	let reducedMotion = $state(false);
 
 	const latest = $derived(data.releases[0]);
+	const latestLuciole = $derived(data.lucioleReleases[0]);
 	const umbriel = PRODUCTS.find((product) => product.id === 'umbriel')!;
 
 	onMount(() => {
@@ -36,8 +38,8 @@
 		});
 	}
 
-	function releaseHref(tagName: string): string {
-		return `/changelogs/${encodeURIComponent(tagName)}`;
+	function releaseHref(tagName: string, base = '/changelogs'): string {
+		return `${base}/${encodeURIComponent(tagName)}`;
 	}
 
 	function openProject(project: ProjectId) {
@@ -45,6 +47,42 @@
 		document.getElementById('release-archive')?.scrollIntoView({ behavior: 'smooth' });
 	}
 </script>
+
+{#snippet releaseList(releases: ReleaseSummary[], base: string, project: string)}
+		{#if releases.length}
+			<ol class="release-list">
+				{#each releases as release, index (release.tagName)}
+					<li
+						id={release.tagName}
+						class:release-list__item--latest={index === 0}
+						class="release-list__item"
+					>
+						<a
+							class="release-list__link"
+							href={releaseHref(release.tagName, base)}
+							aria-label="Read {release.tagName} release notes"
+						>
+							<span class="release-list__number" aria-hidden="true">
+								{String(index + 1).padStart(2, '0')}
+							</span>
+							<div>
+								<div class="release-list__meta">
+									<time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time>
+									{#if index === 0}
+										<span class="release-badge release-badge--latest">Latest</span>
+									{/if}
+									{#if release.prerelease}<span class="release-badge">Pre-release</span>{/if}
+								</div>
+								<h3>{release.tagName}</h3>
+							</div>
+						</a>
+					</li>
+				{/each}
+			</ol>
+		{:else}
+			<p class="release-empty">No {project} releases found.</p>
+		{/if}
+{/snippet}
 
 <SiteHeader />
 
@@ -91,6 +129,29 @@
 				</a>
 			{/if}
 
+			{#if latestLuciole}
+				<a
+					class="project-release-card project-release-card--luciole card-surface card-surface-hover"
+					href={releaseHref(latestLuciole.tagName, '/changelogs/luciole')}
+					aria-label="Read the latest Luciole release, {latestLuciole.tagName}"
+				>
+					<div class="project-release-card__topline">
+						<span class="project-release-card__project">
+							<span class="project-dot" aria-hidden="true"></span>
+							Luciole
+						</span>
+						<span>Latest release</span>
+					</div>
+					<strong>{latestLuciole.tagName}</strong>
+					<div class="project-release-card__footer">
+						<span>{formatDate(latestLuciole.publishedAt)}</span>
+						<span class="project-release-card__action">
+							Open release <i class="ti ti-arrow-up-right" aria-hidden="true"></i>
+						</span>
+					</div>
+				</a>
+			{/if}
+
 			<button
 				type="button"
 				class="project-release-card project-release-card--umbriel card-surface card-surface-hover"
@@ -129,8 +190,8 @@
 
 		<div class="project-tabs" aria-label="Release project">
 			<span
-				class:project-tabs__indicator--umbriel={activeProject === 'umbriel'}
 				class="project-tabs__indicator"
+				style:--tab-index={TAB_ORDER.indexOf(activeProject)}
 				aria-hidden="true"
 			></span>
 			<button
@@ -143,6 +204,17 @@
 				<span class="project-dot" aria-hidden="true"></span>
 				<span>Noctalia</span>
 				<small>{data.releases.length}</small>
+			</button>
+			<button
+				type="button"
+				class:project-tab--active={activeProject === 'luciole'}
+				class="project-tab project-tab--luciole"
+				aria-pressed={activeProject === 'luciole'}
+				onclick={() => (activeProject = 'luciole')}
+			>
+				<span class="project-dot" aria-hidden="true"></span>
+				<span>Luciole</span>
+				<small>{data.lucioleReleases.length}</small>
 			</button>
 			<button
 				type="button"
@@ -164,39 +236,16 @@
 				in:fade={{ duration: reducedMotion ? 0 : 180, delay: reducedMotion ? 0 : 70 }}
 				out:fade={{ duration: reducedMotion ? 0 : 110 }}
 			>
-				{#if data.releases.length}
-					<ol class="release-list">
-						{#each data.releases as release, index (release.tagName)}
-							<li
-								id={release.tagName}
-								class:release-list__item--latest={index === 0}
-								class="release-list__item"
-							>
-								<a
-									class="release-list__link"
-									href={releaseHref(release.tagName)}
-									aria-label="Read {release.tagName} release notes"
-								>
-									<span class="release-list__number" aria-hidden="true">
-										{String(index + 1).padStart(2, '0')}
-									</span>
-									<div>
-										<div class="release-list__meta">
-											<time datetime={release.publishedAt}>{formatDate(release.publishedAt)}</time>
-											{#if index === 0}
-												<span class="release-badge release-badge--latest">Latest</span>
-											{/if}
-											{#if release.prerelease}<span class="release-badge">Pre-release</span>{/if}
-										</div>
-										<h3>{release.tagName}</h3>
-									</div>
-								</a>
-							</li>
-						{/each}
-					</ol>
-				{:else}
-					<p class="release-empty">No Noctalia releases found.</p>
-				{/if}
+				{@render releaseList(data.releases, '/changelogs', 'Noctalia')}
+			</div>
+		{:else if activeProject === 'luciole'}
+			<div
+				class="project-panel project-panel--releases"
+				aria-live="polite"
+				in:fade={{ duration: reducedMotion ? 0 : 180, delay: reducedMotion ? 0 : 70 }}
+				out:fade={{ duration: reducedMotion ? 0 : 110 }}
+			>
+				{@render releaseList(data.lucioleReleases, '/changelogs/luciole', 'Luciole')}
 			</div>
 		{:else}
 			<div
@@ -284,6 +333,10 @@
 		--project-accent: var(--color-accent-2);
 	}
 
+	.project-release-card--luciole {
+		--project-accent: var(--color-accent);
+	}
+
 	.project-release-card--umbriel {
 		--project-accent: var(--color-accent-3);
 	}
@@ -315,6 +368,12 @@
 		border-radius: 999px;
 		background: var(--color-accent-2);
 		box-shadow: 0 0 0.75rem color-mix(in srgb, var(--color-accent-2) 60%, transparent);
+	}
+
+	.project-release-card--luciole .project-dot,
+	.project-tab--luciole .project-dot {
+		background: var(--color-accent);
+		box-shadow: 0 0 0.75rem color-mix(in srgb, var(--color-accent) 60%, transparent);
 	}
 
 	.project-release-card--umbriel .project-dot,
@@ -364,7 +423,7 @@
 	.project-tabs {
 		position: relative;
 		display: inline-grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 0.45rem;
 		padding: 0.35rem;
 		border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
@@ -375,17 +434,14 @@
 	.project-tabs__indicator {
 		position: absolute;
 		inset: 0.35rem auto 0.35rem 0.35rem;
-		width: calc((100% - 1.15rem) / 2);
+		width: calc((100% - 1.6rem) / 3);
 		border: 1px solid color-mix(in srgb, var(--color-accent) 18%, var(--color-border));
 		border-radius: calc(var(--radius-md) - 2px);
 		background: var(--color-surface);
 		box-shadow: 0 4px 14px -8px rgb(0 0 0 / 0.45);
 		pointer-events: none;
+		transform: translateX(calc(var(--tab-index) * (100% + 0.45rem)));
 		transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.project-tabs__indicator--umbriel {
-		transform: translateX(calc(100% + 0.45rem));
 	}
 
 	.project-tab {
@@ -601,6 +657,12 @@
 		}
 	}
 
+	@media (min-width: 1000px) {
+		.project-release-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
 	@media (max-width: 640px) {
 		.changelog-page {
 			padding-bottom: 5rem;
@@ -613,10 +675,11 @@
 
 		.project-tabs {
 			display: grid;
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 
 		.project-tab {
+			min-width: 0;
 			justify-content: center;
 		}
 
