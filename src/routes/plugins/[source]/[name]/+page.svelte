@@ -540,8 +540,11 @@
 		margin: 2rem 0;
 	}
 
+	/* Block + overflow so wide README tables scroll instead of widening the page on mobile. */
 	.readme-content :global(table) {
-		width: 100%;
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
 		border-collapse: collapse;
 		margin-bottom: 1rem;
 	}
