@@ -521,10 +521,6 @@
 		-webkit-appearance: none;
 		appearance: none;
 	}
-
-	.search-input::-ms-clear {
-		display: none;
-	}
 	.search-input::placeholder {
 		color: var(--color-fg-dim);
 	}
