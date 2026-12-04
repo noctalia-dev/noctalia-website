@@ -1,10 +1,11 @@
 <script lang="ts">
-	import SiteHeader from '$lib/site-header.svelte';
-	import SiteFooter from '$lib/site-footer.svelte';
-	import ScrollToTop from '$lib/scroll-to-top.svelte';
-	import type { BlogPost } from '$lib/blog';
+	import SiteHeader from '#lib/site-header.svelte';
+	import ProjectIntro from '#lib/project-intro.svelte';
+	import SiteFooter from '#lib/site-footer.svelte';
+	import ScrollToTop from '#lib/scroll-to-top.svelte';
+	import type { BlogPost } from '#lib/blog.js';
 
-	let { data } = $props<{ data: { posts: BlogPost[] } }>();
+	let { data }: { data: { posts: BlogPost[] } } = $props();
 
 	function formatDate(dateString: string): string {
 		return new Date(dateString).toLocaleDateString('en-US', {
@@ -17,25 +18,30 @@
 
 <SiteHeader />
 
-<main class="site-main">
-	<div class="site-shell">
-		<header class="mb-12 text-center">
-			<h1 class="font-sans text-4xl font-semibold tracking-tight text-fg md:text-5xl">Blog</h1>
-			<p class="mt-3 text-fg-dim md:text-lg">News from the Noctalia team.</p>
-		</header>
+<main class="pb-24">
+	<ProjectIntro
+		title="Blog"
+		eyebrow="News & updates"
+		logoUrl="https://assets.noctalia.dev/noctalia-logo.svg"
+		summary="News from the Noctalia team."
+		detail="Project announcements and updates from the people building Noctalia."
+	/>
 
+	<div class="site-shell pt-12 md:pt-16">
 		<div class="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]">
 			{#each data.posts as post}
 				<a
 					href="/blog/{post.slug}"
-					class="card-surface group flex flex-col gap-3 p-6 transition hover:border-accent/40 hover:shadow-[0_12px_40px_-12px_rgb(255_245_155/0.12)]"
+					class="card-surface card-surface-hover group flex flex-col gap-3 p-6"
 				>
 					<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-dim">
 						<span>{formatDate(post.publishedAt)}</span>
 						<span>·</span>
 						<span>by {post.author}</span>
 					</div>
-					<h2 class="text-lg font-semibold tracking-tight text-fg group-hover:text-accent md:text-xl">
+					<h2
+						class="text-lg font-semibold tracking-tight text-fg group-hover:text-accent md:text-xl"
+					>
 						{post.title}
 					</h2>
 					<p class="line-clamp-3 text-sm leading-relaxed text-fg-dim">{post.description}</p>

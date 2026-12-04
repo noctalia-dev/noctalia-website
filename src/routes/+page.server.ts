@@ -1,27 +1,36 @@
-import { SEO_HOME } from '$lib/seo';
-import { getRegistryPlugins, isValidPlugin } from '$lib/plugins-registry.server';
-import { getAllReleases } from '$lib/releases.server';
+import { SEO_HOME } from '#lib/seo-pages.js';
+import { githubFetch } from '#lib/github.server.js';
+import { getRegistryPlugins } from '#lib/plugins-registry.server.js';
 
-async function getPluginCount(): Promise<number> {
+async function projectStars(repo: string): Promise<number | null> {
 	try {
-		const plugins = await getRegistryPlugins();
-		return plugins.filter(isValidPlugin).length;
-	} catch (err) {
-		console.error('Error fetching plugin count:', err);
+		const response = await githubFetch(`https://api.github.com/repos/noctalia-dev/${repo}`);
+		if (!response.ok) return null;
+		const project = await response.json();
+		return typeof project.stargazers_count === 'number' ? project.stargazers_count : null;
+	} catch {
+		return null;
 	}
-	return 0;
 }
 
-async function getReleaseCount(): Promise<number> {
+async function pluginCount(): Promise<number | null> {
 	try {
-		return (await getAllReleases()).length;
-	} catch (err) {
-		console.error('Error fetching release count:', err);
+		return (await getRegistryPlugins()).length || null;
+	} catch {
+		return null;
 	}
-	return 0;
 }
 
 export async function load() {
-	const [pluginCount, releaseCount] = await Promise.all([getPluginCount(), getReleaseCount()]);
-	return { pluginCount, releaseCount, seo: SEO_HOME };
+	const [count, shellStars, umbrielStars, lucioleStars] = await Promise.all([
+		pluginCount(),
+		projectStars('noctalia'),
+		projectStars('umbriel'),
+		projectStars('luciole')
+	]);
+	return {
+		pluginCount: count,
+		stars: { noctalia: shellStars, umbriel: umbrielStars, luciole: lucioleStars },
+		seo: SEO_HOME
+	};
 }

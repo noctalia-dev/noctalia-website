@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { DOCS_BASE_URL, GITHUB_ORG_URL } from '$lib/site-constants';
-	import { PRODUCTS } from '$lib/products';
+	import { DOCS_BASE_URL, GITHUB_ORG_URL } from '#lib/site-constants.js';
 
 	const logoUrl = 'https://assets.noctalia.dev/noctalia-logo.svg';
 	const supportUrl = 'https://buymeacoffee.com/noctalia';
@@ -14,34 +13,35 @@
 			title: 'Explore',
 			links: [
 				{ href: '/', label: 'Home' },
-				{ href: '/blog', label: 'Blog' },
-				{ href: '/changelogs', label: 'Changelog' },
-				{ href: '/plugins', label: 'Plugins' },
-				{ href: '/palettes', label: 'Palettes' }
+				{ href: '/shell', label: 'Shell' },
+				{ href: '/umbriel', label: 'Compositor' },
+				{ href: '/luciole', label: 'Files' },
+				{ href: '/greeter', label: 'Greeter' },
+				{ href: '/plugins', label: 'Plugins' }
 			]
-		},
-		{
-			title: 'Projects',
-			links: PRODUCTS.map((product) => ({
-				href: product.docsUrl,
-				label: product.name,
-				external: true
-			}))
 		},
 		{
 			title: 'Resources',
 			links: [
+				{ href: '/blog', label: 'Blog' },
+				{ href: '/changelogs', label: 'Releases' },
+				{ href: '/ethos', label: 'Our ethos' },
+				{ href: '/palettes', label: 'Palettes' }
+			]
+		},
+		{
+			title: 'Documentation',
+			links: [
 				{ href: DOCS_BASE_URL, label: 'Documentation', external: true },
 				{ href: GITHUB_ORG_URL, label: 'GitHub', external: true },
-				{ href: '/contributors', label: 'Contributors' },
-				{ href: '/ethos', label: 'Our Ethos' }
+				{ href: '/contributors', label: 'Contributors' }
 			]
 		},
 		{
 			title: 'Community',
 			links: [
 				{ href: discordUrl, label: 'Discord', external: true },
-				{ href: '/rss.xml', label: 'RSS Feed' }
+				{ href: '/rss.xml', label: 'RSS feed' }
 			]
 		}
 	];
@@ -57,30 +57,31 @@
 <footer
 	class="site-footer-chrome relative mt-auto border-t border-border/50 backdrop-blur-xl backdrop-saturate-125"
 >
-	<div class="site-footer-accent-line pointer-events-none absolute inset-x-0 top-0 h-px" aria-hidden="true"
+	<div
+		class="site-footer-accent-line pointer-events-none absolute inset-x-0 top-0 h-px"
+		aria-hidden="true"
 	></div>
 
-	<div class="mx-auto max-w-6xl px-4 py-10 sm:px-5 sm:py-12">
+	<div class="mx-auto w-full max-w-[90rem] px-4 py-10 sm:px-5 sm:py-12">
 		<div class="flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-16">
 			<div class="lg:max-w-sm lg:shrink-0">
 				<div class="flex items-center gap-3">
 					<img
 						src={logoUrl}
 						alt=""
-						class="h-10 w-10 shrink-0 drop-shadow-[0_4px_16px_rgb(255_245_155/0.2)]"
-						width="40"
-						height="40"
+						class="h-8 w-8 shrink-0 drop-shadow-[0_4px_16px_rgb(255_245_155/0.2)]"
+						width="32"
+						height="32"
 					/>
 					<div class="min-w-0">
-						<p class="font-sans text-base font-semibold tracking-tight text-fg">Noctalia</p>
-						<p class="text-[10px] font-medium uppercase tracking-[0.12em] text-fg-dim">
+						<p class="text-base font-semibold leading-tight tracking-tight text-fg">Noctalia</p>
+						<p class="mt-0.5 text-[11px] font-medium uppercase leading-snug tracking-[0.12em] text-fg-dim">
 							quiet by design
 						</p>
 					</div>
 				</div>
 				<p class="mt-4 max-w-sm text-sm leading-relaxed text-fg-dim">
-					A sleek, customizable desktop shell crafted for Wayland - with the Umbriel compositor and
-					the Greeter alongside it.
+					A family of native Wayland projects that feel like one desktop.
 				</p>
 				<a
 					href={supportUrl}

@@ -7,47 +7,50 @@
 	"scripts": {
 		"og": "node scripts/build-og.mjs",
 		"showcase": "node scripts/build-github-showcase.mjs",
+		"plugin-wall": "node scripts/build-plugin-wall.mjs",
+		"icons": "node scripts/build-icons.mjs",
 		"dev": "node scripts/build-og.mjs && vite dev",
-		"start": "node scripts/build-og.mjs && vite dev",
-		"prebuild": "node scripts/build-og.mjs && node scripts/build-github-showcase.mjs",
+		"prebuild": "node scripts/prebuild.mjs",
 		"build": "vite build",
-		"prepreview": "node scripts/build-og.mjs && node scripts/build-github-showcase.mjs",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
+		"test": "node --test \"src/**/*.test.ts\"",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {
-		"@fontsource/inter": "^5.2.8",
-		"@resvg/resvg-js": "^2.6.2",
-		"@sveltejs/adapter-static": "3.0.10",
-		"@sveltejs/kit": "^2.70.2",
-		"@sveltejs/vite-plugin-svelte": "7.0.0",
-		"@tailwindcss/typography": "0.5.19",
-		"@tailwindcss/vite": "4.2.4",
-		"@types/react": "^19.2.14",
-		"react": "^19.2.5",
-		"satori": "^0.26.0",
-		"sharp": "^0.35.3",
-		"svelte": "5.56.3",
-		"svelte-check": "4.4.6",
-		"tailwindcss": "4.2.4",
-		"tsx": "^4.23.1",
+		"@fontsource-variable/jetbrains-mono": "^5.3.0",
+		"@fontsource/inter": "^5.3.0",
+		"@sveltejs/adapter-static": "^4.0.1",
+		"@sveltejs/kit": "^3.1.1",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@tailwindcss/typography": "^0.5.20",
+		"@tailwindcss/vite": "^4.3.3",
+		"@types/node": "^26.6.6",
+		"satori": "^0.63.2",
+		"sharp": "^0.35.5",
+		"subset-font": "^2.9.0",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.7",
+		"tailwindcss": "^4.3.3",
 		"typescript": "6.0.3",
-		"vite": "8.1.5"
+		"vite": "8.3.5"
 	},
 	"dependencies": {
-		"@fontsource-variable/inter": "5.2.8",
-		"@fontsource-variable/jetbrains-mono": "5.2.8",
-		"bits-ui": "2.18.0",
-		"fuse.js": "7.3.0",
-		"marked": "18.0.2",
-		"smol-toml": "^1.6.1"
+		"@fontsource-variable/inter": "^5.3.0",
+		"fuse.js": "^7.5.0",
+		"marked": "^18.1.2",
+		"smol-toml": "^1.9.1"
 	},
 	"overrides": {
-		"@sveltejs/vite-plugin-svelte": "7.0.0",
-		"@tailwindcss/vite": "4.2.4",
-		"vite": "8.1.5",
-		"cookie": "^0.7.2"
+		"@tailwindcss/typography": {
+			"postcss-selector-parser": "^7.1.6"
+		},
+		"source-map-js": "^1.2.2",
+		"vite": "8.3.5",
+		"fflate": "0.8.3"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
 	}
 }

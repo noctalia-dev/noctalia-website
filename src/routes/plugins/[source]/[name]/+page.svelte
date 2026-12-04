@@ -1,8 +1,11 @@
 <script lang="ts">
-	import SiteHeader from '$lib/site-header.svelte';
-	import SiteFooter from '$lib/site-footer.svelte';
-	import ScrollToTop from '$lib/scroll-to-top.svelte';
-	import { marked } from 'marked';
+	import { onMount } from 'svelte';
+	import PluginRecommendations from '#lib/plugin-recommendations.svelte';
+	import { refreshPluginMetrics } from '#lib/plugin-metrics.js';
+	import SiteHeader from '#lib/site-header.svelte';
+	import SiteFooter from '#lib/site-footer.svelte';
+	import ScrollToTop from '#lib/scroll-to-top.svelte';
+	import { renderUntrustedMarkdown } from '#lib/markdown.js';
 
 	interface PluginRelease {
 		version: string;
@@ -12,6 +15,7 @@
 
 	interface Plugin {
 		id: string;
+		catalogId: string;
 		name: string;
 		version: string;
 		author: string;
@@ -24,7 +28,11 @@
 		repo: string;
 	}
 
-	let { data } = $props<{ data: { plugin: Plugin; readme: string | null } }>();
+	let { data }: { data: { plugin: Plugin; readme: string | null } } = $props();
+
+	onMount(() => {
+		void refreshPluginMetrics();
+	});
 
 	/** Tip first, then the older revisions the catalog keeps installable for earlier plugin APIs. */
 	const versionHistory = $derived<PluginRelease[]>([
@@ -60,10 +68,6 @@
 	function getPluginUrl(): string {
 		return `https://github.com/noctalia-dev/${data.plugin.repo}/tree/main/${data.plugin.id}`;
 	}
-
-	function renderMarkdown(content: string): string {
-		return marked.parse(content, { async: false }) as string;
-	}
 </script>
 
 <SiteHeader />
@@ -97,6 +101,7 @@
 					<i class="ti ti-user text-sm leading-none" aria-hidden="true"></i>
 					{data.plugin.author}
 				</span>
+				<PluginRecommendations source={data.plugin.source} catalogId={data.plugin.catalogId} badge />
 			</div>
 
 		{#if data.plugin.tags && data.plugin.tags.length > 0}
@@ -111,7 +116,7 @@
 			<div class="about-section">
 				<h2 class="section-title">About</h2>
 				<div class="readme-content">
-					{@html renderMarkdown(data.readme)}
+					{@html renderUntrustedMarkdown(data.readme)}
 				</div>
 			</div>
 		{/if}
@@ -484,7 +489,7 @@
 		background: var(--mSurface);
 		padding: 0.2rem 0.4rem;
 		border-radius: 0.25rem;
-		font-family: 'JetBrains Mono', 'Fira Code', monospace;
+		font-family: var(--font-mono);
 		font-size: 0.875em;
 		color: var(--mPrimary);
 	}
@@ -535,8 +540,11 @@
 		margin: 2rem 0;
 	}
 
+	/* Block + overflow so wide README tables scroll instead of widening the page on mobile. */
 	.readme-content :global(table) {
-		width: 100%;
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
 		border-collapse: collapse;
 		margin-bottom: 1rem;
 	}
@@ -575,12 +583,12 @@
 
 	.github-btn:hover {
 		transform: translateY(-2px);
-		box-shadow: 0 8px 24px rgba(255, 245, 155, 0.3);
+		box-shadow: 0 8px 24px color-mix(in srgb, var(--mPrimary) 30%, transparent);
 		filter: brightness(1.1);
 	}
 
 	:global([data-theme='light']) .github-btn:hover {
-		box-shadow: 0 8px 24px rgba(93, 101, 245, 0.35);
+		box-shadow: 0 8px 24px color-mix(in srgb, var(--mPrimary) 35%, transparent);
 	}
 
 	/* Mobile Responsive */

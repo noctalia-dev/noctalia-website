@@ -1,38 +1,47 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { SlideImage } from '$lib/slideshow-images';
+	import type { SlideImage } from '#lib/slideshow-images.js';
 
 	let {
 		images,
 		interval = 6000,
+		href,
+		label = 'Noctalia screenshots',
+		linkLabel = 'Explore Noctalia Shell',
 		class: className = ''
 	}: {
 		images: SlideImage[];
 		interval?: number;
+		href?: string;
+		/** Carousel accessible name. */
+		label?: string;
+		/** Prefix for each slide's accessible name when `href` is set. */
+		linkLabel?: string;
 		class?: string;
 	} = $props();
 
 	let active = $state(0);
 	let hovered = $state(false);
+	let paused = $state(false);
 	/** Slides that are fading out; they keep their animation running until the fade ends. */
 	let leaving = $state<number[]>([]);
 	let tabHidden = $state(false);
 	let reducedMotion = $state(false);
 	let el = $state<HTMLElement | null>(null);
 
-	/** Shuffled viewing order (indices into `images`); null until hydration so
-	   SSR and the client render the same initial DOM (no hydration mismatch). */
+	/** Keep the first image as the poster, then shuffle the remaining images.
+	   Null until hydration so SSR and the client share the same initial DOM. */
 	let order = $state<number[] | null>(null);
 	const displayImages = $derived(order ? order.map((i) => images[i]) : images);
 
 	onMount(() => {
-		const indices = images.map((_, i) => i);
+		const indices = images.map((_, i) => i).slice(1);
 		// Fisher-Yates shuffle.
 		for (let i = indices.length - 1; i > 0; i--) {
 			const j = Math.floor(Math.random() * (i + 1));
 			[indices[i], indices[j]] = [indices[j], indices[i]];
 		}
-		order = indices;
+		order = images.length ? [0, ...indices] : [];
 	});
 
 	function goTo(index: number) {
@@ -113,7 +122,7 @@
 			scheduledFor = slide;
 			remaining = interval;
 		}
-		if (images.length < 2 || tabHidden || reducedMotion || hovered) return;
+		if (images.length < 2 || tabHidden || reducedMotion || hovered || paused) return;
 		startTimer(remaining);
 		return () => {
 			// Freezing (hover, hidden tab, …): keep whatever time was left so a
@@ -136,23 +145,30 @@
 	<div
 		bind:this={el}
 		class="slideshow group {className}"
+		class:slideshow--paused={paused}
 		role="group"
 		aria-roledescription="carousel"
-		aria-label="Noctalia screenshots"
+		aria-label={label}
 		style:--slide-duration="{interval + 1000}ms"
 		onmouseenter={() => (hovered = true)}
 		onmouseleave={onMouseLeave}
 	>
 		{#each displayImages as image, i (image.src)}
-			<div
+			<svelte:element
+				this={href ? 'a' : 'div'}
+				{href}
+				tabindex={href ? (i === active ? 0 : -1) : undefined}
+				class:slideshow__slide--linked={!!href}
 				class="slideshow__slide {i === active ? 'slideshow__slide--active' : ''} {leaving.includes(
 					i
 				)
 					? 'slideshow__slide--leaving'
 					: ''}"
-				role="group"
+				role={href ? undefined : 'group'}
 				aria-roledescription="slide"
-				aria-label="{i + 1} of {images.length}"
+				aria-label={href
+					? `${linkLabel}: ${image.alt} (${i + 1} of ${images.length})`
+					: `${i + 1} of ${images.length}`}
 				aria-hidden={i !== active}
 			>
 				<img
@@ -172,7 +188,7 @@
 					decoding="async"
 					draggable="false"
 				/>
-			</div>
+			</svelte:element>
 		{/each}
 
 		{#if images.length > 1}
@@ -209,6 +225,18 @@
 					></button>
 				{/each}
 			</div>
+			{#if !reducedMotion}
+				<button
+					type="button"
+					class="slideshow__arrow slideshow__playback right-3"
+					onclick={() => (paused = !paused)}
+					aria-label={paused ? 'Play slideshow' : 'Pause slideshow'}
+					aria-pressed={paused}
+				>
+					<i class="ti {paused ? 'ti-player-play' : 'ti-player-pause'} text-base" aria-hidden="true"
+					></i>
+				</button>
+			{/if}
 		{/if}
 	</div>
 {/if}
@@ -221,9 +249,8 @@
 		overflow: hidden;
 		outline: none;
 		/* Corner rounding for the screenshots and the outer frame (via overflow:
-		   hidden). Inherited from the card wrapper in home-page.svelte when used
-		   there; the fallback keeps standalone usage rounded too. Override on the
-		   component or an ancestor to test different values. */
+		   hidden). Framed callers (home Shell row, /shell) set it to 0; the
+		   fallback keeps standalone usage rounded. */
 		border-radius: var(--slideshow-corner-radius, 0.75rem);
 	}
 
@@ -242,6 +269,9 @@
 	.slideshow__slide--active {
 		opacity: 1;
 		z-index: 2;
+	}
+	.slideshow__slide--active.slideshow__slide--linked {
+		pointer-events: auto;
 	}
 
 	/* Outgoing slide: fades out underneath while its drift animation keeps
@@ -294,10 +324,12 @@
 			animation-name: slideshow-drift-out;
 		}
 
-		/* Freeze the drift while hovered, in lockstep with the JS countdown, so
-		   the slide visibly continues from where it stopped on mouse leave. */
+		/* Freeze the drift while hovered or paused, in lockstep with the JS countdown,
+		   so the slide visibly continues from where it stopped. */
 		.slideshow:hover .slideshow__backdrop-img,
-		.slideshow:hover .slideshow__img {
+		.slideshow:hover .slideshow__img,
+		.slideshow--paused .slideshow__backdrop-img,
+		.slideshow--paused .slideshow__img {
 			animation-play-state: paused;
 		}
 	}
@@ -350,6 +382,13 @@
 			opacity 0.25s ease,
 			background 0.25s ease,
 			transform 0.25s ease;
+	}
+
+	.slideshow__playback {
+		top: auto;
+		bottom: 0.5rem;
+		transform: none;
+		opacity: 1;
 	}
 
 	.slideshow__arrow:hover {

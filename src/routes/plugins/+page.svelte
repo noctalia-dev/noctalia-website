@@ -1,13 +1,20 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { page } from '$app/stores';
-	import SiteHeader from '$lib/site-header.svelte';
-	import SiteFooter from '$lib/site-footer.svelte';
-	import ScrollToTop from '$lib/scroll-to-top.svelte';
+	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
+	import SiteHeader from '#lib/site-header.svelte';
+	import ProjectIntro from '#lib/project-intro.svelte';
+	import SectionHeading from '#lib/section-heading.svelte';
+	import SiteFooter from '#lib/site-footer.svelte';
+	import ScrollToTop from '#lib/scroll-to-top.svelte';
 	import Fuse from 'fuse.js';
-	
+	import PluginRecommendations from '#lib/plugin-recommendations.svelte';
+	import { pluginMetricKey } from '#lib/plugin-identity.js';
+	import { pluginMetrics, refreshPluginMetrics } from '#lib/plugin-metrics.js';
+
 	interface Plugin {
 		id: string;
+		catalogId: string;
 		name: string;
 		version: string;
 		author: string;
@@ -16,68 +23,65 @@
 		tags?: string[];
 		source: string;
 		repo: string;
+		addedAt?: number | null;
 		updatedAt?: number | null;
 	}
 
-	let { data } = $props<{ data: { plugins: Plugin[] } }>();
+	let { data }: { data: { plugins: Plugin[] } } = $props();
 
-	let plugins = $state<Plugin[]>([]);
-	let allPlugins = $state<Plugin[]>([]);
-	let loading = $state(false);
-	let error = $state<string | null>(null);
+	const allPlugins: Plugin[] = $derived(data.plugins);
 	let searchQuery = $state('');
-	let fuse: Fuse<Plugin> | null = $state(null);
 	let selectedTags = $state<string[]>([]);
 	let selectedCompositors = $state<string[]>([]);
-	let availableTags = $state<string[]>([]);
-	let availableCompositors = $state<string[]>([]);
-	let sortOption = $state<'name' | 'updated'>('name');
-
-	const COMPOSITORS = ['niri', 'hyprland', 'sway', 'scroll', 'mangowc', 'labwc'];
+	let sortOption = $state<'name' | 'added' | 'updated' | 'recommendations' | 'trending'>('name');
+	const COMPOSITORS = ['niri', 'hyprland', 'umbriel', 'mangowc', 'sway', 'labwc', 'scroll'];
 
 	function sortPlugins(items: Plugin[]): Plugin[] {
 		return items.sort((a, b) => {
-			if (sortOption === 'updated') {
-				const byUpdated = (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-				if (byUpdated !== 0) return byUpdated;
+			if (sortOption === 'added' || sortOption === 'updated') {
+				const field = sortOption === 'added' ? 'addedAt' : 'updatedAt';
+				const byDate = (b[field] ?? 0) - (a[field] ?? 0);
+				if (byDate !== 0) return byDate;
+			}
+			if (sortOption === 'recommendations' || sortOption === 'trending') {
+				const field = sortOption === 'recommendations' ? 'recommendations' : 'trendingScore';
+				const aKey = pluginMetricKey(a.source, a.catalogId);
+				const bKey = pluginMetricKey(b.source, b.catalogId);
+				const aValue = aKey === null ? undefined : $pluginMetrics?.get(aKey)?.[field];
+				const bValue = bKey === null ? undefined : $pluginMetrics?.get(bKey)?.[field];
+				if (aValue === undefined && bValue !== undefined) return 1;
+				if (aValue !== undefined && bValue === undefined) return -1;
+				if (aValue !== undefined && bValue !== undefined && aValue !== bValue) {
+					return bValue - aValue;
+				}
 			}
 			return a.name.localeCompare(b.name);
 		});
 	}
 
-	// Split the filtered list into the two sources rendered as separate sections.
-	let officialPlugins = $derived(sortPlugins(plugins.filter((plugin) => plugin.source === 'official')));
-	let communityPlugins = $derived(sortPlugins(plugins.filter((plugin) => plugin.source !== 'official')));
-	// Does the catalog contain any community plugins at all (ignoring filters)?
-	let hasCommunitySource = $derived(allPlugins.some((plugin) => plugin.source !== 'official'));
 	let isFiltering = $derived(
 		Boolean(searchQuery || selectedTags.length > 0 || selectedCompositors.length > 0)
 	);
 
-	let totalOfficialCount = $derived(allPlugins.filter(p => p.source === 'official').length);
-	let totalCommunityCount = $derived(allPlugins.filter(p => p.source !== 'official').length);
+	let totalOfficialCount = $derived(allPlugins.filter((p) => p.source === 'official').length);
+	let totalCommunityCount = $derived(allPlugins.filter((p) => p.source !== 'official').length);
 	let totalPluginCount = $derived(allPlugins.length);
 
-	onMount(() => {
-		// Preserve catalog order
-		allPlugins = data.plugins;
-
-		// Keep compositor compatibility separate from descriptive tags.
-		const tagSet = new Set<string>();
-		const compositorSet = new Set<string>();
-		allPlugins.forEach((plugin) => {
-			plugin.tags?.forEach((tag) => {
-				if (isCompositorTag(tag)) compositorSet.add(tag);
-				else tagSet.add(tag);
-			});
-		});
-		availableTags = Array.from(tagSet).sort();
-		availableCompositors = Array.from(compositorSet).sort(
+	// Keep compositor compatibility separate from descriptive tags.
+	let availableTags = $derived(
+		[...new Set(allPlugins.flatMap((p) => p.tags ?? []).filter((t) => !isCompositorTag(t)))].sort()
+	);
+	let availableCompositors = $derived(
+		[...new Set(allPlugins.flatMap((p) => p.tags ?? []).filter(isCompositorTag))].sort(
 			(a, b) => COMPOSITORS.indexOf(a) - COMPOSITORS.indexOf(b)
-		);
+		)
+	);
 
-		// Initialize Fuse.js for fuzzy search
-		fuse = new Fuse(allPlugins, {
+	// Fuzzy index is built on the first search, not on page load.
+	let fuse: Fuse<Plugin> | null = null;
+	// Match objects, not ids: folder ids repeat across sources (official and community `lyrics`).
+	function searchMatches(query: string): Set<Plugin> {
+		fuse ??= new Fuse(allPlugins, {
 			keys: [
 				{ name: 'name', weight: 0.5 },
 				{ name: 'description', weight: 0.3 },
@@ -86,46 +90,75 @@
 				{ name: 'tags', weight: 0.4 }
 			],
 			threshold: 0.4, // 0.0 = perfect match, 1.0 = match anything
-			includeScore: true,
 			minMatchCharLength: 2
 		});
+		return new Set(fuse.search(query).map((r) => r.item));
+	}
 
-		plugins = allPlugins;
-
-		// Preserve direct links to either a regular tag or a compositor.
-		const urlTag = $page.url.searchParams.get('tag');
-		if (urlTag && availableCompositors.includes(urlTag)) {
-			selectedCompositors = [urlTag];
-		} else if (urlTag && availableTags.includes(urlTag)) {
-			selectedTags = [urlTag];
-		}
-	});
-
-	$effect(() => {
+	// Tag and compositor groups combine with AND; each group permits one active choice.
+	let plugins = $derived.by(() => {
 		let filtered = allPlugins;
-
-		// Apply tag filter (OR logic - show plugins matching any selected tag)
 		if (selectedTags.length > 0) {
-			filtered = filtered.filter(plugin =>
-				selectedTags.some(tag => plugin.tags?.includes(tag))
+			filtered = filtered.filter((plugin) =>
+				selectedTags.some((tag) => plugin.tags?.includes(tag))
 			);
 		}
-
-		// Filter groups combine with AND, while each group permits one active choice.
 		if (selectedCompositors.length > 0) {
 			filtered = filtered.filter((plugin) =>
 				selectedCompositors.some((compositor) => plugin.tags?.includes(compositor))
 			);
 		}
-
-		// Apply search filter
-		if (fuse && searchQuery.trim()) {
-			const results = fuse.search(searchQuery);
-			const searchIds = new Set(results.map(r => r.item.id));
-			filtered = filtered.filter(plugin => searchIds.has(plugin.id));
+		const query = searchQuery.trim();
+		if (query) {
+			const matches = searchMatches(query);
+			filtered = filtered.filter((plugin) => matches.has(plugin));
 		}
+		return filtered;
+	});
 
-		plugins = filtered;
+	// Split the filtered list into the two sources rendered as separate sections.
+	let officialPlugins = $derived(
+		sortPlugins(plugins.filter((plugin) => plugin.source === 'official'))
+	);
+	let communityPlugins = $derived(
+		sortPlugins(plugins.filter((plugin) => plugin.source !== 'official'))
+	);
+
+	type SortOption = typeof sortOption;
+	const SORT_OPTIONS: SortOption[] = ['name', 'added', 'updated', 'recommendations', 'trending'];
+	let urlReady = $state(false);
+
+	onMount(() => {
+		void refreshPluginMetrics();
+		// Restore filters from the URL on the client (the page is prerendered).
+		const params = page.url.searchParams;
+		searchQuery = params.get('q') ?? '';
+		const sort = params.get('sort') as SortOption | null;
+		if (sort && SORT_OPTIONS.includes(sort)) sortOption = sort;
+		const compositor = params.get('compositor');
+		if (compositor && availableCompositors.includes(compositor)) selectedCompositors = [compositor];
+		// `tag` also accepts a compositor, for older direct links.
+		const urlTag = params.get('tag');
+		if (urlTag && availableCompositors.includes(urlTag)) {
+			selectedCompositors = [urlTag];
+		} else if (urlTag && availableTags.includes(urlTag)) {
+			selectedTags = [urlTag];
+		}
+		urlReady = true;
+	});
+
+	// Mirror filters into the URL so a filtered view can be shared; replaceState adds no history entries.
+	$effect(() => {
+		if (!urlReady) return;
+		const params = new URLSearchParams();
+		const query = searchQuery.trim();
+		if (query) params.set('q', query);
+		if (selectedTags[0]) params.set('tag', selectedTags[0]);
+		if (selectedCompositors[0]) params.set('compositor', selectedCompositors[0]);
+		if (sortOption !== 'name') params.set('sort', sortOption);
+		const qs = params.toString();
+		// Compare against `location`, not `page.url`: reading `page` here would re-run this effect on every replaceState.
+		if (qs !== location.search.slice(1)) replaceState(qs ? `?${qs}` : location.pathname, {});
 	});
 
 	function toggleTag(tag: string) {
@@ -160,30 +193,7 @@
 	}
 
 	function getIconClass(plugin: Plugin): string {
-		const icon = plugin.icon?.trim();
-		return `ti ti-${icon && /^[a-z0-9-]+$/.test(icon) ? icon : 'puzzle'}`;
-	}
-
-	function ensureTablerIcon(node: HTMLElement, iconClass: string) {
-		let frame = 0;
-
-		function check(nextIconClass: string) {
-			iconClass = nextIconClass;
-			cancelAnimationFrame(frame);
-			node.classList.remove('ti-puzzle');
-			frame = requestAnimationFrame(() => {
-				const content = getComputedStyle(node, '::before').content;
-				if (!content || content === 'none' || content === 'normal' || content === '""') {
-					node.classList.add('ti-puzzle');
-				}
-			});
-		}
-
-		check(iconClass);
-		return {
-			update: check,
-			destroy: () => cancelAnimationFrame(frame)
-		};
+		return plugin.icon ? `ti ti-${plugin.icon}` : 'ti ti-puzzle';
 	}
 
 	function getPreviewUrl(plugin: Plugin): string {
@@ -200,28 +210,35 @@
 
 <SiteHeader />
 
-<main class="plugins-page site-main">
-	<div class="site-shell w-full">
-		<div class="page-header">
-			<h1 class="font-sans text-4xl font-semibold tracking-tight text-fg md:text-5xl">Plugins</h1>
-			<p class="page-subtitle mt-3 text-fg-dim md:text-lg">
-				Extend Noctalia with official and community plugins
-				{#if totalPluginCount > 0}
-					<span class="page-subtitle-count">· {totalPluginCount} available</span>
-				{/if}
-			</p>
-		</div>
-		
-		{#if loading}
-			<div class="loading-state">
-				<div class="spinner"></div>
-				<p>Loading plugins...</p>
-			</div>
-		{:else if error}
-			<div class="error-state">
-				<p>Error: {error}</p>
-			</div>
-		{:else}
+<main class="plugins-page page-sections">
+	<ProjectIntro
+		title="Plugins"
+		eyebrow="Noctalia Shell ecosystem"
+		icon="ti-puzzle"
+		summary="Add the tools that make your desktop yours."
+		detail="Browse official and community plugins for Noctalia Shell. Find widgets, integrations, and small utilities, then narrow the catalog to your compositor and the way you work."
+	>
+		{#snippet actions()}
+			<a href="#catalog" class="action-primary">Browse plugins <span aria-hidden="true">↓</span></a>
+			<a
+				href="https://github.com/noctalia-dev/community-plugins"
+				target="_blank"
+				rel="noopener noreferrer"
+				class="action-secondary"><i class="ti ti-brand-github" aria-hidden="true"></i> Share a plugin</a
+			>
+		{/snippet}
+	</ProjectIntro>
+
+	<section id="catalog" class="site-shell catalog-shell" aria-labelledby="catalog-title">
+		<SectionHeading
+			number={1}
+			id="catalog-title"
+			label="Catalog"
+			title="Find a plugin"
+			lead={totalPluginCount > 0
+				? `${totalPluginCount} plugins from the team and the community. Search, or narrow them down by compositor and tag.`
+				: 'Search, or narrow the catalog down by compositor and tag.'}
+		/>
 			<div class="catalog-controls">
 				<div class="search-section">
 					<div class="search-container">
@@ -229,7 +246,7 @@
 						<input
 							type="search"
 							class="search-input"
-							placeholder="Search plugins by name, description or author..."
+							placeholder="Search by name, description, or author"
 							aria-label="Search plugins"
 							bind:value={searchQuery}
 							autocomplete="off"
@@ -249,13 +266,18 @@
 				<div class="filters-heading">
 					<div class="filters-title">
 						<i class="ti ti-adjustments-horizontal" aria-hidden="true"></i>
-						<span>Filter plugins</span>
+						<span>Find your fit</span>
 					</div>
 					<label class="sort-control">
 						<span>Sort by</span>
 						<select bind:value={sortOption}>
 							<option value="name">Name</option>
+							<option value="added">Recently added</option>
 							<option value="updated">Recently updated</option>
+							{#if $pluginMetrics !== null}
+								<option value="recommendations">Most upvoted</option>
+								<option value="trending">Trending</option>
+							{/if}
 						</select>
 					</label>
 				</div>
@@ -312,129 +334,131 @@
 							{/each}
 						</div>
 					</div>
-
 				</div>
 
 				{#if isFiltering}
-					<div class="search-results-info">
-						Found {plugins.length} {plugins.length === 1 ? 'plugin' : 'plugins'}
+					<div class="search-results-info" role="status">
+						Found {plugins.length}
+						{plugins.length === 1 ? 'plugin' : 'plugins'}
 						<button class="clear-filters-btn" onclick={clearFilters}>Clear filters</button>
 					</div>
 				{/if}
 			</div>
-			
-				{#snippet pluginCard(plugin: Plugin)}
-					<a href="/plugins/{plugin.source}/{plugin.id}" class="plugin-card">
-						<div class="plugin-preview">
-							<img
-								src={getPreviewUrl(plugin)}
-								alt={plugin.name}
-								onerror={handleImageError}
-							/>
-							<div class="preview-placeholder" style="display: none;">
-								<i
-									class={`${getIconClass(plugin)} placeholder-icon`}
-									use:ensureTablerIcon={getIconClass(plugin)}
-									aria-hidden="true"
-								></i>
-							</div>
-							<div class="preview-overlay">
-								<span class="preview-text">View Details</span>
-							</div>
+
+			{#snippet pluginCard(plugin: Plugin)}
+				<a href="/plugins/{plugin.source}/{plugin.id}" class="plugin-card card-surface card-surface-hover">
+					<div class="plugin-preview">
+						<img
+							src={getPreviewUrl(plugin)}
+							alt=""
+							loading="lazy"
+							decoding="async"
+							onerror={handleImageError}
+						/>
+						<div class="preview-placeholder" style="display: none;">
+							<i class={`${getIconClass(plugin)} placeholder-icon`} aria-hidden="true"></i>
 						</div>
-						<div class="plugin-info">
-							<div class="plugin-name-row">
-								<span class="plugin-icon" aria-hidden="true">
-									<i
-										class={getIconClass(plugin)}
-										use:ensureTablerIcon={getIconClass(plugin)}
-									></i>
+						<span class="preview-arrow" aria-hidden="true">↗</span>
+					</div>
+					<div class="plugin-info">
+						<div class="plugin-name-row">
+							<span class="plugin-icon" aria-hidden="true">
+								<i class={getIconClass(plugin)}></i>
+							</span>
+							<h3 class="plugin-name">{plugin.name}</h3>
+							{#if plugin.source === 'official'}
+								<span class="official-badge" title="Official Plugin">
+									<i class="ti ti-shield-check text-base leading-none" aria-hidden="true"></i>
 								</span>
-								<h3 class="plugin-name">{plugin.name}</h3>
-								{#if plugin.source === 'official'}
-									<span class="official-badge" title="Official Plugin">
-										<i class="ti ti-shield-check text-base leading-none" aria-hidden="true"></i>
+							{/if}
+						</div>
+						<p class="plugin-description">{plugin.description}</p>
+						{#if plugin.tags && plugin.tags.length > 0}
+							<div class="plugin-tags">
+								{#each plugin.tags as tag}
+									<span class="plugin-tag" class:compositor={isCompositorTag(tag)}>
+										{#if isCompositorTag(tag)}
+											<i class="ti ti-device-desktop" aria-hidden="true"></i>
+										{/if}
+										{isCompositorTag(tag) ? formatCompositor(tag) : tag}
 									</span>
-								{/if}
+								{/each}
 							</div>
-							<p class="plugin-description">{plugin.description}</p>
-							{#if plugin.tags && plugin.tags.length > 0}
-								<div class="plugin-tags">
-									{#each plugin.tags as tag}
-										<span class="plugin-tag" class:compositor={isCompositorTag(tag)}>
-											{#if isCompositorTag(tag)}
-												<i class="ti ti-device-desktop" aria-hidden="true"></i>
-											{/if}
-											{isCompositorTag(tag) ? formatCompositor(tag) : tag}
-										</span>
-									{/each}
-								</div>
-							{/if}
-							<div class="plugin-footer">
-								<span class="plugin-author">{plugin.author.split('<')[0].trim()}</span>
+						{/if}
+						<div class="plugin-footer">
+							<span class="plugin-author" title={plugin.author.split('<')[0].trim()}>
+								<i class="ti ti-user" aria-hidden="true"></i>
+								<span class="plugin-author-name">{plugin.author.split('<')[0].trim()}</span>
+							</span>
+							<span class="plugin-stats">
+								<PluginRecommendations source={plugin.source} catalogId={plugin.catalogId} badge />
 								<span class="plugin-version">v{plugin.version}</span>
-							</div>
+							</span>
 						</div>
-					</a>
-				{/snippet}
-
-				{#if isFiltering && plugins.length === 0}
-					<div class="no-results">
-						<i class="ti ti-search-off no-results-icon" aria-hidden="true"></i>
-						<h3>No plugins found</h3>
-						<p>Try adjusting your filters or <button class="clear-search-link" onclick={clearFilters}>clear all filters</button></p>
 					</div>
-				{:else}
-					<div class="plugins-section">
-						<h2 class="section-title">
-							Official Plugins
-							{#if totalOfficialCount > 0}
-								<span class="section-count">
-									{#if isFiltering}({officialPlugins.length} of {totalOfficialCount}){:else}({totalOfficialCount}){/if}
-								</span>
-							{/if}
-						</h2>
-						{#if officialPlugins.length > 0}
-							<div class="plugins-grid">
-								{#each officialPlugins as plugin}
-									{@render pluginCard(plugin)}
-								{/each}
-							</div>
-						{:else}
-							<p class="source-empty">No official plugins match your filters.</p>
-						{/if}
-					</div>
+				</a>
+			{/snippet}
 
-					<hr class="source-separator" />
+			{#if isFiltering && plugins.length === 0}
+				<div class="no-results">
+					<i class="ti ti-search-off no-results-icon" aria-hidden="true"></i>
+					<h3>No plugins found</h3>
+					<p>
+						Try adjusting your filters or <button class="clear-search-link" onclick={clearFilters}
+							>clear all filters</button
+						>
+					</p>
+				</div>
+			{:else}
+				<div class="plugins-section">
+					<SectionHeading
+						number={2}
+						label="Official"
+						title="Made by the team"
+						lead={isFiltering
+							? `${officialPlugins.length} of ${totalOfficialCount} official plugins match your filters.`
+							: `${totalOfficialCount} plugins maintained alongside Noctalia Shell.`}
+					/>
+					{#if officialPlugins.length > 0}
+						<div class="plugins-grid">
+							{#each officialPlugins as plugin}
+								{@render pluginCard(plugin)}
+							{/each}
+						</div>
+					{:else}
+						<p class="source-empty">No official plugins match your filters.</p>
+					{/if}
+				</div>
 
-					<div class="plugins-section">
-						<h2 class="section-title">
-							Community Plugins
-							{#if totalCommunityCount > 0}
-								<span class="section-count">
-									{#if isFiltering}({communityPlugins.length} of {totalCommunityCount}){:else}({totalCommunityCount}){/if}
-								</span>
-							{/if}
-						</h2>
-						{#if communityPlugins.length > 0}
-							<div class="plugins-grid">
-								{#each communityPlugins as plugin}
-									{@render pluginCard(plugin)}
-								{/each}
-							</div>
-						{:else if isFiltering}
-							<p class="source-empty">No community plugins match your filters.</p>
-						{:else}
-							<div class="source-coming-soon">
-								<div class="coming-soon-icon">🌱</div>
-								<h3>Community plugins are coming soon</h3>
-								<p>Build your own and share it with the Noctalia community.</p>
-							</div>
-						{/if}
-					</div>
-				{/if}
-		{/if}
-	</div>
+				<hr class="source-separator" />
+
+				<div class="plugins-section">
+					<SectionHeading
+						number={3}
+						label="Community"
+						title="Shared by the community"
+						lead={isFiltering
+							? `${communityPlugins.length} of ${totalCommunityCount} community plugins match your filters.`
+							: `${totalCommunityCount} plugins built and maintained by people who use Noctalia.`}
+					/>
+					{#if communityPlugins.length > 0}
+						<div class="plugins-grid">
+							{#each communityPlugins as plugin}
+								{@render pluginCard(plugin)}
+							{/each}
+						</div>
+					{:else if isFiltering}
+						<p class="source-empty">No community plugins match your filters.</p>
+					{:else}
+						<div class="source-coming-soon">
+							<i class="ti ti-puzzle coming-soon-icon" aria-hidden="true"></i>
+							<h3>There’s room for your idea.</h3>
+							<p>Build your own and share it with the Noctalia community.</p>
+						</div>
+					{/if}
+				</div>
+			{/if}
+	</section>
 </main>
 
 <SiteFooter />
@@ -444,63 +468,50 @@
 	.plugins-page {
 		min-height: 60vh;
 	}
-
-	.page-header {
-		text-align: center;
-		margin-bottom: 3rem;
+	.catalog-shell {
+		scroll-margin-top: 6rem;
 	}
-	
 	.catalog-controls {
-		padding: 1.25rem;
-		border: 1px solid var(--mOutline);
-		border-radius: 1.25rem;
-		background: var(--mSurfaceVariant);
-		box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+		padding-bottom: 1.75rem;
+		border-bottom: 1px solid var(--color-border);
 	}
-
 	.search-section {
-		margin-bottom: 1.5rem;
+		margin-bottom: 1.75rem;
 	}
-	
 	.search-container {
 		position: relative;
 		display: flex;
 		align-items: center;
-		max-width: 600px;
-		margin: 0 auto;
-		background: var(--mSurfaceVariant);
-		border: 2px solid var(--mOutline);
-		border-radius: 1rem;
-		padding: 0.75rem 1rem;
-		transition: all 0.3s ease;
+		width: 100%;
+		padding: 0.9rem 1rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.375rem;
+		background: color-mix(in srgb, var(--color-void) 75%, transparent);
+		transition:
+			border-color 180ms,
+			box-shadow 180ms;
 	}
-	
 	.search-container:focus-within {
-		border-color: var(--mPrimary);
-		box-shadow: 0 0 0 4px rgba(255, 245, 155, 0.1);
+		border-color: var(--color-accent-2);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent-2) 12%, transparent);
 	}
-	
-	:global([data-theme='light']) .search-container:focus-within {
-		box-shadow: 0 0 0 4px rgba(93, 101, 245, 0.1);
-	}
-	
 	.search-icon {
-		color: var(--mOnSurfaceVariant);
-		font-size: 1.25rem;
-		line-height: 1;
-		margin-right: 0.75rem;
 		flex-shrink: 0;
+		margin-right: 0.75rem;
+		font-size: 1.15rem;
+		line-height: 1;
+		color: var(--color-fg-dim);
 	}
-	
 	.search-input {
 		flex: 1;
-		background: transparent;
+		min-width: 0;
+		padding: 0;
 		border: none;
 		outline: none;
-		color: var(--mOnSurface);
+		background: transparent;
+		font: inherit;
 		font-size: 1rem;
-		font-family: inherit;
-		padding: 0;
+		color: var(--color-fg);
 		-webkit-appearance: none;
 		appearance: none;
 	}
@@ -514,549 +525,404 @@
 	.search-input::-ms-clear {
 		display: none;
 	}
-	
 	.search-input::placeholder {
-		color: var(--mOnSurfaceVariant);
-		opacity: 0.6;
+		color: var(--color-fg-dim);
 	}
-	
 	.search-clear {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 32px;
-		height: 32px;
-		border-radius: 0.5rem;
-		background: transparent;
-		border: none;
-		color: var(--mOnSurfaceVariant);
-		cursor: pointer;
-		transition: all 0.2s ease;
-		margin-left: 0.5rem;
 		flex-shrink: 0;
+		width: 2rem;
+		height: 2rem;
+		margin-left: 0.5rem;
+		border-radius: 0.2rem;
+		color: var(--color-fg-dim);
+		cursor: pointer;
 	}
-	
 	.search-clear:hover {
-		background: var(--mSurface);
-		color: var(--mOnSurface);
+		color: var(--color-accent-2);
 	}
-
 	.filters-heading {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 1rem;
-		padding-top: 1.25rem;
-		border-top: 1px solid var(--mOutline);
 	}
-
 	.filters-title {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		color: var(--mOnSurface);
-		font-weight: 650;
+		font-size: 0.875rem;
+		font-weight: 500;
+		color: var(--color-fg);
 	}
-
 	.filters-title .ti {
-		color: var(--mPrimary);
-		font-size: 1.125rem;
+		color: var(--color-accent-2);
+		font-size: 1.1rem;
 	}
-
 	.sort-control {
 		display: flex;
 		align-items: center;
-		gap: 0.625rem;
-		color: var(--mOnSurfaceVariant);
-		font-size: 0.875rem;
+		gap: 0.65rem;
+		font-size: 0.75rem;
+		color: var(--color-fg-dim);
 	}
-
 	.sort-control select {
-		border: 1px solid var(--mOutline);
-		border-radius: 0.625rem;
-		background: var(--mSurface);
-		color: var(--mOnSurface);
+		padding: 0.5rem 1.8rem 0.5rem 0.65rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.25rem;
+		background: var(--color-void);
 		font: inherit;
-		padding: 0.5rem 2rem 0.5rem 0.75rem;
+		color: var(--color-fg);
 		cursor: pointer;
 	}
-
 	.sort-control select:focus-visible {
-		outline: 2px solid var(--mPrimary);
+		outline: 2px solid var(--color-accent-2);
 		outline-offset: 2px;
 	}
-
 	.filter-groups {
 		display: grid;
 		gap: 1rem;
 		margin-top: 1.25rem;
 	}
-
 	.filter-group {
 		display: grid;
 		grid-template-columns: 7rem 1fr;
 		align-items: start;
 		gap: 1rem;
 	}
-
 	.filter-label {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
-		padding-top: 0.5rem;
-		color: var(--mOnSurfaceVariant);
-		font-size: 0.8125rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
+		padding-top: 0.4rem;
+		font-size: 0.75rem;
+		font-weight: 500;
+		color: var(--color-fg-dim);
 	}
-
-	.filter-group + .filter-group {
-		padding-top: 1rem;
-		border-top: 1px solid var(--mOutline);
-	}
-	
-	.search-results-info {
-		text-align: center;
-		margin-top: 1rem;
-		color: var(--mOnSurfaceVariant);
-		font-size: 0.9375rem;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 1rem;
-	}
-
-	.clear-filters-btn {
-		background: transparent;
-		border: 1px solid var(--mOutline);
-		color: var(--mOnSurfaceVariant);
-		padding: 0.25rem 0.75rem;
-		border-radius: 0.5rem;
-		font-size: 0.875rem;
-		cursor: pointer;
-		transition: all 0.2s ease;
-	}
-
-	.clear-filters-btn:hover {
-		background: var(--mSurfaceVariant);
-		border-color: var(--mPrimary);
-		color: var(--mPrimary);
-	}
-
 	.tag-filters {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
-		justify-content: flex-start;
+		gap: 0.4rem;
 	}
-
 	.tag-chip {
-		padding: 0.5rem 1rem;
-		border-radius: 2rem;
-		border: 1px solid rgb(33 33 95 / 0.75);
-		background: rgb(17 17 45 / 0.88);
-		backdrop-filter: blur(10px);
-		-webkit-backdrop-filter: blur(10px);
-		color: var(--mOnSurfaceVariant);
-		font-size: 0.875rem;
+		padding: 0.35rem 0.7rem;
+		border: 1px solid transparent;
+		border-radius: 0.25rem;
+		background: transparent;
+		font: inherit;
+		font-size: 0.75rem;
+		text-align: center;
+		color: var(--color-fg-dim);
 		cursor: pointer;
 		transition:
-			background 0.2s ease,
-			border-color 0.2s ease,
-			color 0.2s ease,
-			box-shadow 0.2s ease;
-		flex: 0 0 auto;
-		text-align: center;
-		min-width: fit-content;
-		max-width: 12rem;
-		box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+			border-color 180ms,
+			background-color 180ms,
+			color 180ms;
 	}
-
 	.tag-chip:hover {
-		border-color: rgb(255 245 155 / 0.35);
-		background: rgb(21 21 56 / 0.92);
-		color: var(--mPrimary);
-		box-shadow:
-			inset 0 1px 0 0 rgb(255 255 255 / 0.06),
-			0 0 20px -8px rgb(255 245 155 / 0.15);
+		color: var(--color-fg);
+		border-color: var(--color-border);
 	}
-
 	.tag-chip.selected {
-		background: var(--mPrimary);
-		border-color: rgb(255 245 155 / 0.55);
-		color: var(--mOnPrimary);
-		box-shadow:
-			0 8px 24px -10px rgb(255 245 155 / 0.35),
-			inset 0 1px 0 0 rgb(255 255 255 / 0.25);
+		border-color: color-mix(in srgb, var(--color-accent-2) 35%, transparent);
+		background: color-mix(in srgb, var(--color-accent-2) 8%, transparent);
+		color: var(--color-accent-2);
 	}
-
-	.compositor-chip {
-		border-color: color-mix(in srgb, var(--mPrimary) 28%, var(--mOutline));
-	}
-
-	.compositor-chip:not(.selected) {
-		color: var(--mPrimary);
-	}
-
-	.no-results {
-		text-align: center;
-		padding: 4rem 2rem;
-		color: var(--mOnSurfaceVariant);
-	}
-	
-	.no-results-icon {
-		font-size: 4rem;
-		margin-bottom: 1rem;
-		opacity: 0.5;
-	}
-	
-	.no-results h3 {
-		font-size: 1.5rem;
-		color: var(--mOnSurface);
-		margin-bottom: 0.5rem;
-	}
-	
-	.no-results p {
-		font-size: 1rem;
-		line-height: 1.6;
-	}
-	
-	.clear-search-link {
-		background: none;
-		border: none;
-		color: var(--mPrimary);
-		cursor: pointer;
-		text-decoration: underline;
-		font-family: inherit;
-		font-size: inherit;
-		padding: 0;
-	}
-	
-	.clear-search-link:hover {
-		color: var(--mPrimary);
-		opacity: 0.8;
-	}
-	
-	.loading-state,
-	.error-state {
+	.search-results-info {
 		display: flex;
-		flex-direction: column;
+		flex-wrap: wrap;
 		align-items: center;
-		justify-content: center;
-		padding: 4rem 2rem;
+		justify-content: space-between;
 		gap: 1rem;
-		color: var(--mOnSurfaceVariant);
+		margin-top: 1.5rem;
+		font-size: 0.875rem;
+		color: var(--color-fg-dim);
 	}
-	
-	.spinner {
-		width: 48px;
-		height: 48px;
-		border: 3px solid var(--mOutline);
-		border-top-color: var(--mPrimary);
-		border-radius: 50%;
-		animation: spin 1s linear infinite;
+	.clear-filters-btn,
+	.clear-search-link {
+		padding: 0;
+		border-radius: 0.15rem;
+		font: inherit;
+		color: var(--color-accent-2);
+		text-decoration: underline;
+		text-underline-offset: 0.25rem;
+		cursor: pointer;
 	}
-	
-	@keyframes spin {
-		to { transform: rotate(360deg); }
+	.clear-filters-btn:hover,
+	.clear-search-link:hover {
+		color: var(--color-accent);
 	}
-	
 	.plugins-section {
-		margin-top: 4rem;
+		margin-top: clamp(3.5rem, 7vw, 5rem);
 	}
-
-	.section-title {
-		font-size: 2.5rem;
-		font-weight: 700;
-		color: var(--mOnSurface);
-		margin-bottom: 2rem;
-		letter-spacing: -0.02em;
-	}
-
-	.section-count {
-		font-size: 1.25rem;
-		font-weight: 500;
-		color: var(--mOnSurfaceVariant);
-		margin-left: 0.5rem;
-		letter-spacing: 0;
-	}
-
-	.page-subtitle-count {
-		font-size: 0.9em;
-		opacity: 0.75;
-		margin-left: 0.35rem;
-	}
-
 	.source-separator {
-		margin-top: 4rem;
+		margin-top: 3.5rem;
 		border: none;
-		border-top: 1px solid var(--mOutline);
+		border-top: 1px solid var(--color-border);
 	}
-
 	.source-empty {
-		color: var(--mOnSurfaceVariant);
+		color: var(--color-fg-dim);
 		font-size: 1rem;
 	}
-
-	.source-coming-soon {
-		text-align: center;
-		padding: 3rem 2rem;
-		border: 1px dashed var(--mOutline);
-		border-radius: 1rem;
-		background: var(--mSurfaceVariant);
-		color: var(--mOnSurfaceVariant);
-	}
-
-	.coming-soon-icon {
-		font-size: 3rem;
-		margin-bottom: 0.75rem;
-		opacity: 0.7;
-	}
-
-	.source-coming-soon h3 {
-		font-size: 1.5rem;
-		color: var(--mOnSurface);
-		margin-bottom: 0.5rem;
-	}
-
-	.source-coming-soon p {
-		font-size: 1rem;
-		line-height: 1.6;
-	}
-
 	.plugins-grid {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 2rem;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 1.5rem;
 	}
-	
 	.plugin-card {
-		border-radius: 1rem;
-		background: var(--mSurfaceVariant);
-		border: 1px solid var(--mOutline);
-		overflow: hidden;
-		cursor: pointer;
-		transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 		display: flex;
 		flex-direction: column;
-		text-align: left;
-		padding: 0;
 		width: 100%;
+		/* ~300 cards: let the browser skip layout and paint for the ones offscreen. */
+		content-visibility: auto;
+		contain-intrinsic-size: auto 22rem;
+		min-width: 0;
+		overflow: hidden;
+		text-align: left;
 		text-decoration: none;
 		color: inherit;
 	}
-	
-	.plugin-card:hover {
-		transform: translateY(-4px);
-		border-color: var(--mPrimary);
-		box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2), 0 0 24px rgba(255, 245, 155, 0.15);
-	}
-	
-	:global([data-theme='light']) .plugin-card:hover {
-		box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1), 0 0 24px rgba(93, 101, 245, 0.1);
-	}
-	
 	.plugin-preview {
 		position: relative;
 		width: 100%;
 		aspect-ratio: 16 / 9;
 		overflow: hidden;
-		background: var(--mSurface);
+		background: var(--color-void);
+		border-bottom: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
 	}
-	
 	.plugin-preview img {
+		display: block;
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
-		transition: transform 0.3s ease;
 	}
-	
-	.plugin-card:hover .plugin-preview img {
-		transform: scale(1.05);
-	}
-	
 	.preview-placeholder {
 		width: 100%;
 		height: 100%;
 		display: flex;
-		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		background: linear-gradient(135deg, var(--mSurfaceVariant), var(--mSurface));
-		color: var(--mOnSurfaceVariant);
-		gap: 0.5rem;
+		background:
+			radial-gradient(
+				ellipse at 70% 100%,
+				color-mix(in srgb, var(--color-accent-3) 12%, transparent),
+				transparent 70%
+			),
+			var(--color-void);
+		color: var(--color-accent-3);
 	}
-	
 	.placeholder-icon {
 		font-size: 3rem;
 		opacity: 0.5;
 	}
-	
-	.preview-overlay {
+	.preview-arrow {
 		position: absolute;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.7);
+		right: 0.75rem;
+		bottom: 0.65rem;
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		width: 1.7rem;
+		height: 1.7rem;
+		border: 1px solid color-mix(in srgb, var(--color-accent-2) 35%, transparent);
+		border-radius: 50%;
+		background: var(--color-void-deep);
+		color: var(--color-accent-2);
 		opacity: 0;
-		transition: opacity 0.3s ease;
-		backdrop-filter: blur(4px);
+		transform: translate(-0.2rem, 0.2rem);
+		transition:
+			opacity 180ms,
+			transform 180ms;
 	}
-	
-	.plugin-card:hover .preview-overlay {
+	.plugin-card:hover .preview-arrow,
+	.plugin-card:focus-visible .preview-arrow {
 		opacity: 1;
+		transform: none;
 	}
-	
-	.preview-text {
-		color: white;
-		font-weight: 600;
-		font-size: 1.125rem;
-	}
-	
 	.plugin-info {
-		padding: 1.5rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.75rem;
 		flex: 1;
+		gap: 0.8rem;
+		padding: 1.15rem;
 	}
-	
 	.plugin-name-row {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.6rem;
 	}
-
 	.plugin-icon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2rem;
-		height: 2rem;
-		border: 1px solid color-mix(in srgb, var(--mPrimary) 30%, var(--mOutline));
-		border-radius: 0.625rem;
-		background: color-mix(in srgb, var(--mPrimary) 10%, transparent);
-		color: var(--mPrimary);
-		font-size: 1.125rem;
 		flex-shrink: 0;
+		color: var(--color-accent-2);
+		font-size: 1.15rem;
 	}
-
 	.plugin-name {
-		font-size: 1.25rem;
-		font-weight: 700;
-		color: var(--mOnSurface);
-		letter-spacing: -0.01em;
+		min-width: 0;
+		font-size: 1rem;
+		font-weight: 600;
+		line-height: 1.4;
+		letter-spacing: -0.02em;
+		overflow-wrap: anywhere;
+		color: var(--color-fg);
 	}
-
 	.official-badge {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		color: var(--mPrimary);
 		flex-shrink: 0;
+		color: var(--color-accent-2);
 	}
-
-	.official-badge .ti {
-		filter: drop-shadow(0 0 4px rgba(255, 245, 155, 0.4));
-	}
-
-	:global([data-theme='light']) .official-badge .ti {
-		filter: drop-shadow(0 0 4px rgba(93, 101, 245, 0.3));
-	}
-
 	.plugin-description {
-		color: var(--mOnSurfaceVariant);
-		line-height: 1.6;
-		font-size: 0.9375rem;
 		flex: 1;
+		font-size: 0.875rem;
+		line-height: 1.6;
+		color: var(--color-fg-dim);
 	}
-
 	.plugin-tags {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.375rem;
-		margin-top: 0.25rem;
+		gap: 0.35rem 0.5rem;
 	}
-
 	.plugin-tag {
-		padding: 0.125rem 0.5rem;
-		border-radius: 1rem;
-		background: var(--mSurface);
-		color: var(--mOnSurfaceVariant);
+		padding: 0.1rem 0.35rem;
+		border: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
+		border-radius: 0.2rem;
 		font-size: 0.75rem;
-		border: 1px solid var(--mOutline);
+		color: var(--color-fg-dim);
 	}
-
 	.plugin-tag.compositor {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.25rem;
-		border-color: color-mix(in srgb, var(--mPrimary) 30%, var(--mOutline));
-		color: var(--mPrimary);
+		gap: 0.2rem;
+		color: var(--color-accent-2);
+		border-color: color-mix(in srgb, var(--color-accent-2) 22%, var(--color-border));
 	}
-	
 	.plugin-footer {
+		--plugin-meta-font-size: 0.75rem;
+		--plugin-meta-horizontal-padding: 0.4rem;
+		--plugin-meta-vertical-padding: 0.2rem;
 		display: flex;
-		justify-content: space-between;
 		align-items: center;
-		padding-top: 0.75rem;
-		border-top: 1px solid var(--mOutline);
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding-top: 0.8rem;
+		border-top: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
 	}
-	
 	.plugin-author {
-		color: var(--mOnSurfaceVariant);
-		font-size: 0.875rem;
+		display: inline-flex;
+		flex: 1 1 0;
+		align-items: center;
+		gap: 0.3rem;
+		min-width: 0;
+		color: var(--color-fg-dim);
+		font-size: var(--plugin-meta-font-size);
 	}
-	
+	.plugin-author .ti {
+		flex-shrink: 0;
+	}
+	.plugin-author-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.plugin-stats {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 0.4rem;
+	}
 	.plugin-version {
-		color: var(--mPrimary);
-		font-size: 0.875rem;
-		font-weight: 600;
-		background: rgba(255, 245, 155, 0.15);
-		padding: 0.25rem 0.75rem;
-		border-radius: 0.375rem;
+		font-size: var(--plugin-meta-font-size);
+		font-weight: 500;
+		color: var(--color-fg-dim);
 	}
-	
-	:global([data-theme='light']) .plugin-version {
-		background: rgba(93, 101, 245, 0.1);
-		color: var(--mPrimary);
+	.no-results {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 1rem;
+		padding: 4rem 1rem;
+		color: var(--color-fg-dim);
+		text-align: center;
 	}
-	
+	.no-results-icon {
+		font-size: 2rem;
+		opacity: 0.6;
+	}
+	.no-results h3,
+	.source-coming-soon h3 {
+		font-size: 1.25rem;
+		font-weight: 500;
+		letter-spacing: -0.02em;
+		color: var(--color-fg);
+	}
+	.no-results p,
+	.source-coming-soon p {
+		font-size: 1rem;
+		line-height: 1.6;
+	}
+	.source-coming-soon {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.75rem;
+		padding: 2rem 0;
+		color: var(--color-fg-dim);
+	}
+	.coming-soon-icon {
+		font-size: 1.5rem;
+		color: var(--color-accent-2);
+	}
 	@media (max-width: 1200px) {
 		.plugins-grid {
-			grid-template-columns: repeat(3, 1fr);
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
-
 	@media (max-width: 900px) {
 		.plugins-grid {
-			grid-template-columns: repeat(2, 1fr);
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
-
-	@media (max-width: 768px) {
-		.catalog-controls {
-			padding: 1rem;
-		}
-
+	@media (max-width: 640px) {
 		.filters-heading {
 			align-items: flex-start;
 			flex-direction: column;
 		}
-
+		.sort-control {
+			justify-content: space-between;
+			width: 100%;
+		}
 		.filter-group {
 			grid-template-columns: 1fr;
 			gap: 0.5rem;
 		}
-
 		.filter-label {
 			padding-top: 0;
 		}
-
 		.plugins-grid {
 			grid-template-columns: 1fr;
+			gap: 1.25rem;
+		}
+		.plugin-info {
+			padding: 1.15rem;
+		}
+		.plugin-description {
+			font-size: 0.875rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.search-container,
+		.tag-chip,
+		.plugin-card,
+		.preview-arrow {
+			transition: none;
 		}
 	}
 </style>
