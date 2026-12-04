@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
 	import SiteHeader from '#lib/site-header.svelte';
 	import ProjectIntro from '#lib/project-intro.svelte';
 	import SectionHeading from '#lib/section-heading.svelte';
@@ -123,15 +124,41 @@
 		sortPlugins(plugins.filter((plugin) => plugin.source !== 'official'))
 	);
 
+	type SortOption = typeof sortOption;
+	const SORT_OPTIONS: SortOption[] = ['name', 'added', 'updated', 'recommendations', 'trending'];
+	let urlReady = $state(false);
+
 	onMount(() => {
 		void refreshPluginMetrics();
-		// Preserve direct links to either a regular tag or a compositor (the page is prerendered).
-		const urlTag = page.url.searchParams.get('tag');
+		// Restore filters from the URL on the client (the page is prerendered).
+		const params = page.url.searchParams;
+		searchQuery = params.get('q') ?? '';
+		const sort = params.get('sort') as SortOption | null;
+		if (sort && SORT_OPTIONS.includes(sort)) sortOption = sort;
+		const compositor = params.get('compositor');
+		if (compositor && availableCompositors.includes(compositor)) selectedCompositors = [compositor];
+		// `tag` also accepts a compositor, for older direct links.
+		const urlTag = params.get('tag');
 		if (urlTag && availableCompositors.includes(urlTag)) {
 			selectedCompositors = [urlTag];
 		} else if (urlTag && availableTags.includes(urlTag)) {
 			selectedTags = [urlTag];
 		}
+		urlReady = true;
+	});
+
+	// Mirror filters into the URL so a filtered view can be shared; replaceState adds no history entries.
+	$effect(() => {
+		if (!urlReady) return;
+		const params = new URLSearchParams();
+		const query = searchQuery.trim();
+		if (query) params.set('q', query);
+		if (selectedTags[0]) params.set('tag', selectedTags[0]);
+		if (selectedCompositors[0]) params.set('compositor', selectedCompositors[0]);
+		if (sortOption !== 'name') params.set('sort', sortOption);
+		const qs = params.toString();
+		// Compare against `location`, not `page.url`: reading `page` here would re-run this effect on every replaceState.
+		if (qs !== location.search.slice(1)) replaceState(qs ? `?${qs}` : location.pathname, {});
 	});
 
 	function toggleTag(tag: string) {
