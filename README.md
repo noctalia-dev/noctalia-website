@@ -4,9 +4,14 @@ The official website for [Noctalia](https://noctalia.dev), built with SvelteKit 
 
 ## Setup
 
+With Nix, devenv, and direnv installed, enable the project environment once:
+
 ```sh
-npm install
+direnv allow
+npm ci
 ```
+
+This loads Node.js 24 and npm. Alternatively, run `devenv shell` to enter the environment manually, then `npm ci`.
 
 ## Developing
 

@@ -19,7 +19,10 @@ import { parseFrontmatter } from '../src/lib/blog.ts';
 import { isValidPlugin, PLUGIN_SOURCES, slugFromId } from '../src/lib/plugin-identity.ts';
 
 /** Satori takes plain `{ type, props }` elements, so React isn't needed to build them. */
-const h = (type, props, ...children) => ({ type, props: { ...props, children } });
+const h = (type, props, ...children) => ({
+	type,
+	props: { ...props, children: children.length > 1 ? children : children[0] }
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');

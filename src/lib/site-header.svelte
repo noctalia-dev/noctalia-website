@@ -82,6 +82,13 @@
 
 <svelte:window onkeydown={onKeydown} onpointerdown={onPointerdown} />
 
+{#snippet navTeaser()}
+	<span class="nav-teaser">
+		<span class="sr-only">Coming soon</span>
+		<span class="nav-teaser-label" aria-hidden="true">Coming soon</span>
+	</span>
+{/snippet}
+
 <header
 	class="site-header-chrome sticky top-0 border-b border-border/40 bg-void-deep/[0.94] backdrop-blur-xl"
 >
@@ -91,6 +98,7 @@
 			<strong>Noctalia</strong>
 		</a>
 		<nav class="primary-nav" aria-label="Site pages">
+			{@render navTeaser()}
 			{#each siteNav as link (link.href)}
 				<a
 					href={link.href}
@@ -139,6 +147,7 @@
 	{#if menuOpen}
 		<nav id="site-menu" class="menu-panel" aria-label="Site menu" bind:this={menuPanel}>
 			<div class="menu-inner">
+				{@render navTeaser()}
 				<p class="menu-heading">Projects</p>
 				<ul class="menu-projects">
 					{#each projectNav as link (link.href)}
@@ -220,7 +229,8 @@
 		align-items: center;
 		gap: 0.15rem;
 	}
-	.primary-nav a {
+	.primary-nav a,
+	.nav-teaser {
 		display: inline-flex;
 		align-items: center;
 		height: 2.5rem;
@@ -233,6 +243,10 @@
 		transition:
 			color 180ms,
 			background 180ms;
+	}
+	.nav-teaser-label {
+		filter: blur(7px);
+		user-select: none;
 	}
 	.primary-nav a:hover,
 	.primary-nav a.active {
@@ -317,6 +331,9 @@
 		max-width: 90rem;
 		margin-inline: auto;
 		padding: 1.25rem 1.25rem 1.5rem;
+	}
+	.menu-inner > .nav-teaser {
+		margin-bottom: 1.25rem;
 	}
 	.menu-heading {
 		margin-bottom: 0.5rem;
