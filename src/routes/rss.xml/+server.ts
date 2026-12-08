@@ -1,7 +1,7 @@
 // src/routes/rss.xml/+server.ts
 import { getAllBlogPosts } from '#lib/blog.js';
 import { renderMarkdown } from '#lib/markdown.js';
-import { getChangelogReleases } from '#lib/releases.server.js';
+import { getChangelogReleases, PROJECTS, type ReleaseRepo } from '#lib/releases.server.js';
 import { SITE_ORIGIN as SITE_URL } from '#lib/site-constants.js';
 import type { RequestHandler } from './$types';
 
@@ -24,7 +24,13 @@ export const GET: RequestHandler = async () => {
 		link: `${SITE_URL}/blog/${post.slug}`
 	}));
 
-	const releases = await getChangelogReleases();
+	const releases = (
+		await Promise.all(
+			(Object.keys(PROJECTS) as ReleaseRepo[]).map(async (repo) =>
+				(await getChangelogReleases(repo)).map((release) => ({ repo, release }))
+			)
+		)
+	).flat();
 
 	type FeedEntry = { publishedAt: Date; xml: string };
 
@@ -41,10 +47,11 @@ export const GET: RequestHandler = async () => {
 </item>`
 	}));
 
-	const releaseEntries: FeedEntry[] = releases.map((release) => {
+	const releaseEntries: FeedEntry[] = releases.map(({ repo, release }) => {
 		const publishedAt = new Date(release.publishedAt);
-		const title = `Noctalia ${release.tagName}${release.prerelease ? ' (Pre-release)' : ''}`;
-		const link = `${SITE_URL}/changelogs/${encodeURIComponent(release.tagName)}`;
+		const { name, base } = PROJECTS[repo];
+		const title = `${name} ${release.tagName}${release.prerelease ? ' (Pre-release)' : ''}`;
+		const link = `${SITE_URL}${base}/${encodeURIComponent(release.tagName)}`;
 		const guid = release.htmlUrl || link;
 		const html = renderMarkdown(release.body);
 

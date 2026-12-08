@@ -175,7 +175,7 @@ export async function getChangelogReleases(repo: ReleaseRepo = 'noctalia'): Prom
 		);
 }
 
-const PROJECTS: Record<ReleaseRepo, { name: string; base: string }> = {
+export const PROJECTS: Record<ReleaseRepo, { name: string; base: string }> = {
 	noctalia: { name: 'Noctalia', base: '/changelogs' },
 	luciole: { name: 'Luciole', base: '/changelogs/luciole' },
 	umbriel: { name: 'Umbriel', base: '/changelogs/umbriel' }
