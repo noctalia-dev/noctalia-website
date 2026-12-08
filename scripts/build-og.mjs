@@ -368,9 +368,21 @@ async function main() {
 	const blogDir = join(root, 'src/content/blog');
 	for (const name of await readdir(blogDir)) {
 		if (!name.endsWith('.md')) continue;
-		const { meta } = parseFrontmatter(await readFile(join(blogDir, name), 'utf8'));
+		const { meta, content } = parseFrontmatter(await readFile(join(blogDir, name), 'utf8'));
 		const seo = seoBlogPost({ slug: name.replace(/\.md$/, ''), ...meta });
-		await w(seo.ogImagePath.slice(1), seo.pathLabel, seo.description);
+		const outPathRel = seo.ogImagePath.slice(1);
+		// The post's first image (local /static path or absolute URL) is its card; else the generated one.
+		const src = content.match(/!\[[^\]]*\]\(\s*([^)\s]+)/)?.[1];
+		const image = !src
+			? null
+			: /^https?:\/\//.test(src)
+				? await fetchThumbnail(src)
+				: await readFile(join(root, 'static', src)).catch(() => null);
+		if (image) {
+			await writeOgThumbnail(outPathRel, image, globalDigest, prevCache, nextCache);
+		} else {
+			await w(outPathRel, seo.pathLabel, seo.description);
+		}
 	}
 
 	for (const source of PLUGIN_SOURCES) {
