@@ -33,11 +33,12 @@ function url(loc: string, opts: { lastmod?: string; changefreq: string; priority
 }
 
 export const GET: RequestHandler = async () => {
-	const [plugins, posts, releases, lucioleReleases] = await Promise.all([
+	const [plugins, posts, releases, lucioleReleases, umbrielReleases] = await Promise.all([
 		getRegistryPlugins(),
 		getAllBlogPosts(),
 		getChangelogReleases(),
-		getChangelogReleases('luciole')
+		getChangelogReleases('luciole'),
+		getChangelogReleases('umbriel')
 	]);
 
 	const entries = [
@@ -65,6 +66,13 @@ export const GET: RequestHandler = async () => {
 		),
 		...lucioleReleases.map((release) =>
 			url(`${SITE_ORIGIN}/changelogs/luciole/${encodeURIComponent(release.tagName)}`, {
+				lastmod: release.publishedAt.slice(0, 10),
+				changefreq: 'yearly',
+				priority: '0.6'
+			})
+		),
+		...umbrielReleases.map((release) =>
+			url(`${SITE_ORIGIN}/changelogs/umbriel/${encodeURIComponent(release.tagName)}`, {
 				lastmod: release.publishedAt.slice(0, 10),
 				changefreq: 'yearly',
 				priority: '0.6'

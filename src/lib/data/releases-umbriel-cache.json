@@ -1,0 +1,10 @@
+[
+	{
+		"tagName": "v1.0.0",
+		"name": "v1.0.0",
+		"publishedAt": "2026-12-08T13:38:38Z",
+		"htmlUrl": "https://github.com/noctalia-dev/umbriel/releases/tag/v1.0.0",
+		"body": "# Umbriel 1.0.0\r\n\r\nToday marks the first stable release of **Umbriel**, our Wayland compositor.\r\n\r\nThanks to everyone who contributed code, tested early builds, provided feedback, or reported bugs!\r\n\r\nA few things about **Umbriel**:\r\n\r\n- **Layouts:** Scrolling, dwindle, master, and stacking, configurable per workspace, with tab groups, scratchpads, and optional title bars.\r\n- **Workspaces and outputs:** Dynamic, fixed, and named workspaces, monitor hotplug restoration, fractional scaling, and virtual outputs.\r\n- **Overview:** Workspace and window spread modes, with drag-and-drop window management and keyboard navigation.\r\n- **Visuals:** Blur, shadows, rounded corners, double borders, animations, and custom GLSL effects powered by **`umbrielfx`**.\r\n- **Gaming and display:** HDR, VRR, tearing, direct scanout, explicit synchronization, and virtual outputs for game streaming.\r\n- **Input:** Configurable keybinds, touchpad gestures, touch, tablets, and input methods.\r\n- **Integration:** Xwayland, layer shell, session locking, screen sharing, and integration with **Noctalia**.\r\n- **Configuration:** Live-reloaded TOML, window and layer rules, IPC, and runtime inspection.\r\n\r\nCheck out the [**documentation**](https://docs.noctalia.dev/umbriel/), report bugs on the [**issue tracker**](https://github.com/noctalia-dev/umbriel/issues), or come talk to us on [**Discord**](https://discord.noctalia.dev/).\r\n",
+		"prerelease": false
+	}
+]

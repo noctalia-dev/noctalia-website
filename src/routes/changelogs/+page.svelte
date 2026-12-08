@@ -3,7 +3,6 @@
 	import ProjectIntro from '#lib/project-intro.svelte';
 	import SiteFooter from '#lib/site-footer.svelte';
 	import ScrollToTop from '#lib/scroll-to-top.svelte';
-	import { PRODUCTS } from '#lib/products.js';
 	import type { GithubRelease } from '#lib/releases.server.js';
 	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -12,13 +11,21 @@
 	type ReleaseSummary = Pick<GithubRelease, 'tagName' | 'publishedAt' | 'prerelease'>;
 	const TAB_ORDER: ProjectId[] = ['noctalia', 'luciole', 'umbriel'];
 
-	let { data }: { data: { releases: ReleaseSummary[]; lucioleReleases: ReleaseSummary[] } } = $props();
+	let {
+		data
+	}: {
+		data: {
+			releases: ReleaseSummary[];
+			lucioleReleases: ReleaseSummary[];
+			umbrielReleases: ReleaseSummary[];
+		};
+	} = $props();
 	let activeProject = $state<ProjectId>('noctalia');
 	let reducedMotion = $state(false);
 
 	const latest = $derived(data.releases[0]);
 	const latestLuciole = $derived(data.lucioleReleases[0]);
-	const umbriel = PRODUCTS.find((product) => product.id === 'umbriel')!;
+	const latestUmbriel = $derived(data.umbrielReleases[0]);
 
 	onMount(() => {
 		const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,11 +47,6 @@
 
 	function releaseHref(tagName: string, base = '/changelogs'): string {
 		return `${base}/${encodeURIComponent(tagName)}`;
-	}
-
-	function openProject(project: ProjectId) {
-		activeProject = project;
-		document.getElementById('release-archive')?.scrollIntoView({ behavior: 'smooth' });
 	}
 </script>
 
@@ -152,27 +154,28 @@
 				</a>
 			{/if}
 
-			<button
-				type="button"
-				class="project-release-card project-release-card--umbriel card-surface card-surface-hover"
-				onclick={() => openProject('umbriel')}
-				aria-label="View the Umbriel release placeholder"
-			>
-				<div class="project-release-card__topline">
-					<span class="project-release-card__project">
-						<span class="project-dot" aria-hidden="true"></span>
-						Umbriel
-					</span>
-					<span>Latest release</span>
-				</div>
-				<strong>Coming soon</strong>
-				<div class="project-release-card__footer">
-					<span>Release archive placeholder</span>
-					<span class="project-release-card__action">
-						View project <i class="ti ti-arrow-right" aria-hidden="true"></i>
-					</span>
-				</div>
-			</button>
+			{#if latestUmbriel}
+				<a
+					class="project-release-card project-release-card--umbriel card-surface card-surface-hover"
+					href={releaseHref(latestUmbriel.tagName, '/changelogs/umbriel')}
+					aria-label="Read the latest Umbriel release, {latestUmbriel.tagName}"
+				>
+					<div class="project-release-card__topline">
+						<span class="project-release-card__project">
+							<span class="project-dot" aria-hidden="true"></span>
+							Umbriel
+						</span>
+						<span>Latest release</span>
+					</div>
+					<strong>{latestUmbriel.tagName}</strong>
+					<div class="project-release-card__footer">
+						<span>{formatDate(latestUmbriel.publishedAt)}</span>
+						<span class="project-release-card__action">
+							Open release <i class="ti ti-arrow-up-right" aria-hidden="true"></i>
+						</span>
+					</div>
+				</a>
+			{/if}
 		</div>
 	</section>
 
@@ -225,7 +228,7 @@
 			>
 				<span class="project-dot" aria-hidden="true"></span>
 				<span>Umbriel</span>
-				<small>Soon</small>
+				<small>{data.umbrielReleases.length}</small>
 			</button>
 		</div>
 
@@ -249,22 +252,12 @@
 			</div>
 		{:else}
 			<div
-				class="project-panel project-placeholder"
+				class="project-panel project-panel--releases"
 				aria-live="polite"
 				in:fade={{ duration: reducedMotion ? 0 : 180, delay: reducedMotion ? 0 : 70 }}
 				out:fade={{ duration: reducedMotion ? 0 : 110 }}
 			>
-				<span class="project-placeholder__glyph" aria-hidden="true">
-					<img src={umbriel.logoUrl} alt="" width="52" height="52" />
-				</span>
-				<h3>No releases yet.</h3>
-				<p>
-					Umbriel is still taking shape. Its release notes will appear here with the first tagged
-					release.
-				</p>
-				<a href="https://github.com/noctalia-dev/umbriel" target="_blank" rel="noopener noreferrer">
-					View Umbriel on GitHub <i class="ti ti-arrow-up-right" aria-hidden="true"></i>
-				</a>
+				{@render releaseList(data.umbrielReleases, '/changelogs/umbriel', 'Umbriel')}
 			</div>
 		{/if}
 	</section>
@@ -586,63 +579,6 @@
 	.release-list__item:hover h3,
 	.release-list__item:focus-within h3 {
 		color: var(--color-accent);
-	}
-
-	.project-placeholder {
-		display: flex;
-		min-height: 26rem;
-		align-items: center;
-		justify-content: center;
-		flex-direction: column;
-		padding: 4rem 1.5rem;
-		border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
-		border-radius: var(--radius-md);
-		background: linear-gradient(
-			145deg,
-			color-mix(in srgb, var(--color-surface) 70%, transparent),
-			color-mix(in srgb, var(--color-accent-3) 4%, transparent)
-		);
-		text-align: center;
-	}
-
-	.project-placeholder__glyph {
-		display: block;
-		width: 3.5rem;
-		height: 3.5rem;
-		margin-bottom: 1.5rem;
-		filter: drop-shadow(0 0 1rem color-mix(in srgb, var(--color-accent-3) 28%, transparent));
-	}
-
-	.project-placeholder__glyph img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: contain;
-	}
-
-	.project-placeholder h3 {
-		margin: 0;
-		font-size: clamp(1.6rem, 4vw, 2.35rem);
-		font-weight: 620;
-		letter-spacing: -0.04em;
-	}
-
-	.project-placeholder > p:not(.section-eyebrow) {
-		max-width: 35rem;
-		margin: 1rem 0 0;
-		font-size: 0.9rem;
-		line-height: 1.7;
-		color: var(--color-fg-dim);
-	}
-
-	.project-placeholder a {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-		margin-top: 1.5rem;
-		font-size: 0.78rem;
-		font-weight: 650;
-		color: var(--color-accent-3);
 	}
 
 	.release-empty {

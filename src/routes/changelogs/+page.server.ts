@@ -6,9 +6,15 @@ const summarize = (releases: GithubRelease[]) =>
 	releases.map(({ tagName, publishedAt, prerelease }) => ({ tagName, publishedAt, prerelease }));
 
 export async function load() {
-	const [noctalia, luciole] = await Promise.all([
+	const [noctalia, luciole, umbriel] = await Promise.all([
 		getChangelogReleases('noctalia'),
-		getChangelogReleases('luciole')
+		getChangelogReleases('luciole'),
+		getChangelogReleases('umbriel')
 	]);
-	return { releases: summarize(noctalia), lucioleReleases: summarize(luciole), seo: SEO_CHANGELOG_INDEX };
+	return {
+		releases: summarize(noctalia),
+		lucioleReleases: summarize(luciole),
+		umbrielReleases: summarize(umbriel),
+		seo: SEO_CHANGELOG_INDEX
+	};
 }

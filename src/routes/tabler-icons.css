@@ -6,7 +6,7 @@
   font-family: "tabler-icons";
   font-style: normal;
   font-weight: 400;
-  src: url("/tabler-icons/tabler-icons.woff2?1fb5036b77") format("woff2");
+  src: url("/tabler-icons/tabler-icons.woff2?f57ae86450") format("woff2");
 }
 .ti {
   font-family: "tabler-icons" !important;
@@ -35,6 +35,10 @@
 
 .ti-adjustments-horizontal:before {
   content: "\ec38";
+}
+
+.ti-alarm:before {
+  content: "\ea04";
 }
 
 .ti-apps:before {
@@ -325,6 +329,10 @@
   content: "\eb84";
 }
 
+.ti-database:before {
+  content: "\ea88";
+}
+
 .ti-device-airpods:before {
   content: "\f5a9";
 }
@@ -497,6 +505,10 @@
   content: "\ead7";
 }
 
+.ti-lifebuoy:before {
+  content: "\eadd";
+}
+
 .ti-link:before {
   content: "\eade";
 }
@@ -575,6 +587,10 @@
 
 .ti-music:before {
   content: "\eafc";
+}
+
+.ti-music-exclamation:before {
+  content: "\fbdd";
 }
 
 .ti-network:before {

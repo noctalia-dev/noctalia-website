@@ -25,11 +25,12 @@ export interface GithubRelease {
  * instead of the source tree. The build/dev/prerender process always runs from the
  * project root, so process.cwd() reliably lands on the checked-in source file.
  */
-export type ReleaseRepo = 'noctalia' | 'luciole';
+export type ReleaseRepo = 'noctalia' | 'luciole' | 'umbriel';
 
 const CACHE_FILES: Record<ReleaseRepo, string> = {
 	noctalia: join(process.cwd(), 'src/lib/data/releases-cache.json'),
-	luciole: join(process.cwd(), 'src/lib/data/releases-luciole-cache.json')
+	luciole: join(process.cwd(), 'src/lib/data/releases-luciole-cache.json'),
+	umbriel: join(process.cwd(), 'src/lib/data/releases-umbriel-cache.json')
 };
 
 const releasesCache: Partial<Record<ReleaseRepo, { releases: GithubRelease[]; timestamp: number }>> = {};
@@ -136,7 +137,7 @@ export async function getAllReleases(repo: ReleaseRepo = 'noctalia'): Promise<Gi
 }
 
 /** Noctalia's pre-v5 releases belong to the old Quickshell shell, not this changelog. */
-const MIN_MAJOR_VERSION: Record<ReleaseRepo, number> = { noctalia: 5, luciole: 0 };
+const MIN_MAJOR_VERSION: Record<ReleaseRepo, number> = { noctalia: 5, luciole: 0, umbriel: 0 };
 
 function majorVersion(tagName: string): number | null {
 	const match = tagName.match(/^v?(\d+)\./);
@@ -146,7 +147,7 @@ function majorVersion(tagName: string): number | null {
 /** Release bodies usually open with a version heading; callers render the tag as their own heading. */
 function stripLeadingReleaseHeader(body: string): string {
 	return body
-		.replace(/^#{1,2}\s*(?:Release\s+)?(?:(?:Noctalia|Luciole)\s+)?v?\d[^\n]*\r?\n?\s*/i, '')
+		.replace(/^#{1,2}\s*(?:Release\s+)?(?:(?:Noctalia|Luciole|Umbriel)\s+)?v?\d[^\n]*\r?\n?\s*/i, '')
 		.trim();
 }
 
@@ -176,7 +177,8 @@ export async function getChangelogReleases(repo: ReleaseRepo = 'noctalia'): Prom
 
 const PROJECTS: Record<ReleaseRepo, { name: string; base: string }> = {
 	noctalia: { name: 'Noctalia', base: '/changelogs' },
-	luciole: { name: 'Luciole', base: '/changelogs/luciole' }
+	luciole: { name: 'Luciole', base: '/changelogs/luciole' },
+	umbriel: { name: 'Umbriel', base: '/changelogs/umbriel' }
 };
 
 /** Shared by the Noctalia and Luciole release routes. */
